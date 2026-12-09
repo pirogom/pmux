@@ -6,7 +6,7 @@ import { state } from './state.js';
 import { dom, addClick } from './dom.js';
 import { apiGet, apiPost, serverWsUrl } from './api.js';
 import { showToast, showConfirm, fallbackCopyTextToClipboard } from './ui.js';
-import { reflowAllPanes, applyViewportClip, sendViewportResize } from './viewport.js';
+import { reflowAllPanes, applyViewportClip, sendViewportResize, measureViewport } from './viewport.js';
 import { openSSHManager } from './ssh.js';
 import { closeTodoModal } from './todo.js';
 import { updateGitStatus, openWorkFolder } from './git.js';
@@ -744,12 +744,36 @@ function initXtermPane(containerEl, paneData) {
             state.activePanesMap.get(paneData.id).ws = ws;
         }
 
+        // Ask the daemon for a ConPTY full redraw so the visible screen
+        // converges to the authoritative screen state (same code path as the
+        // manual Refresh button).
+        const requestRedraw = () => {
+            const paneEntry = state.activePanesMap.get(paneData.id) || { term, ws, element: termBox };
+            const vp = measureViewport(paneEntry);
+            if (ws.readyState === WebSocket.OPEN && vp) {
+                ws.send(JSON.stringify({ type: 'redraw', cols: vp.cols, rows: vp.rows }));
+            }
+        };
+
         ws.onopen = () => {
+            // On (re)connect the xterm buffer may still hold the previous
+            // screen. Replaying the history buffer on top of stale state
+            // diverges for incremental TUI updates (claude, vim, ...), so
+            // start from a clean terminal before any replay/redraw arrives.
+            try { term.reset(); } catch (e) {}
+
             console.log(`WebSocket connected to pane ${paneData.id} at ${wsUrl}`);
             isReplayingHistory = true;
             // The server sends an explicit history-end control frame; this
-            // timer is only a safety net for an older daemon.
-            setTimeout(() => { isReplayingHistory = false; }, 2500);
+            // timer is only a safety net for an older daemon that never sends
+            // it. Request the convergence redraw there too, otherwise an old
+            // daemon would never recover from a divergent replay.
+            setTimeout(() => {
+                if (isReplayingHistory) {
+                    isReplayingHistory = false;
+                    requestRedraw();
+                }
+            }, 2500);
 
             if (isReconnecting) {
                 showToast('Terminal connection restored', 'success');
@@ -790,6 +814,11 @@ function initXtermPane(containerEl, paneData) {
                     const msg = JSON.parse(event.data);
                     if (msg && msg.type === 'history-end') {
                         isReplayingHistory = false;
+                        // Ask the daemon for a ConPTY full redraw so the
+                        // visible screen converges to the authoritative screen
+                        // state. This clears ghosting left by the history
+                        // replay.
+                        requestRedraw();
                         return;
                     }
                     if (msg && msg.type === 'pane-size') {

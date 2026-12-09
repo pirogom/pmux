@@ -933,12 +933,24 @@ func (s *Server) handleWSPane(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(16 * 1024 * 1024) // 16MB limit for terminal paste/inputs
 	defer removeWSConn(conn)
 
-	// Register the client before sending any frames so resize messages it
-	// sends back are always routed to a known client view.
+	// Register the client AND snapshot the resync under a single pane.mu hold.
+	// The read loop feeds the screen model and broadcasts each chunk under the
+	// same lock, so this snapshot and the client's live stream can never overlap:
+	// a chunk is either captured by the resync (and not queued live to this
+	// client) or queued live (and not in the resync) — never both. Registering
+	// and rendering in separate lock holds let startup output land in both paths
+	// at once, doubling it and ghosting freshly created panes.
 	sendCh := make(chan []byte, 1024)
+	var canonicalCols, canonicalRows int
+	var preamble, resync []byte
 	pane.mu.Lock()
 	pane.Clients[conn] = &clientView{conn: conn, ch: sendCh}
-	canonicalCols, canonicalRows := pane.Cols, pane.Rows
+	canonicalCols, canonicalRows = pane.Cols, pane.Rows
+	// Preamble and resync are snapshotted from the same parser state under
+	// one lock hold, so the client's private modes and screen content are
+	// consistent with each other (and with the live stream that follows).
+	preamble = pane.renderPreamble()
+	resync = pane.renderResync()
 	pane.mu.Unlock()
 
 	defer func() {
@@ -955,18 +967,20 @@ func (s *Server) handleWSPane(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Send active VT mode preamble (e.g. Alternate Buffer, SGR Mouse, Bracketed Paste) before history
-	preamble := pane.GetModePreamble()
+	// Send active VT mode preamble (e.g. Alternate Buffer, SGR Mouse, Bracketed Paste) before the resync stream.
 	if len(preamble) > 0 {
 		_ = safeWriteWSBinary(conn, preamble)
 	}
 
-	// Replay the history buffer. The client is already registered above, so
-	// live output queues behind this replay and is written in order by the
-	// pump below.
-	history := pane.Buffer.Bytes()
-	if len(history) > 0 {
-		_ = safeWriteWSBinary(conn, history)
+	// Resynchronise the client from the parsed shadow screen model (scrollback
+	// history + visible screen) instead of replaying the raw byte ring. Replaying
+	// raw bytes on top of a live terminal diverges from the actual screen for
+	// incremental TUI updates (claude, vim, ...), which is what left ghosting
+	// after a sleep/wake reconnect. The client resets its terminal on connect and
+	// writes this stream; it then requests a ConPTY full redraw on "history-end"
+	// as an authoritative safety net for the visible screen.
+	if len(resync) > 0 {
+		_ = safeWriteWSBinary(conn, resync)
 	}
 	// Explicit end-of-history marker: the client can stop suppressing xterm
 	// auto-replies immediately instead of guessing with a timeout.

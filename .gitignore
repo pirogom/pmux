@@ -19,3 +19,6 @@ frontend/package.json.md5
 .idea/
 .vscode/
 *.log
+
+# Local AI assistant config (machine-local, not for commit)
+.claude/

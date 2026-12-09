@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"pmux/pkg/config"
 	"pmux/pkg/conpty"
+	"pmux/pkg/termlib"
 )
 
 // paneEnv returns the current process environment plus WT_SESSION, MSYS, CYGWIN, TERM, and COLORTERM markers.
@@ -103,7 +104,6 @@ type Pane struct {
 	Cols      int                             `json:"cols"`
 	Rows      int                             `json:"rows"`
 	PTY       *conpty.ConPTY                  `json:"-"`
-	Buffer    *RingBuffer                     `json:"-"`
 	Clients   map[*websocket.Conn]*clientView `json:"-"`
 	// profileEnv holds the profile-specific environment overrides, reused when
 	// splitting so child panes behave the same without sharing WT_SESSION.
@@ -115,9 +115,19 @@ type Pane struct {
 	// overflow holds input chunks that did not fit into inCh. It is bounded so
 	// a flood of paste data can never spawn unbounded goroutines or grow
 	// memory without limit.
-	overflowMu  sync.Mutex
-	overflow    [][]byte
-	modeTracker *VTModeTracker
+	overflowMu sync.Mutex
+	overflow   [][]byte
+	// screen/parser maintain a shadow terminal screen model (tmux-style) fed by
+	// the pane's ConPTY output stream. Reconnecting clients are resynchronised
+	// from this parsed state (scrollback + visible screen) rather than by
+	// replaying raw bytes, which diverges from the live screen for incremental
+	// TUI updates. The parser also maintains the active VT private-mode state
+	// used to build the attach preamble (renderPreamble). screenMu serialises
+	// model access between the read loop (writer) and client attach/resize
+	// (readers). Lock order: pane.mu -> screenMu.
+	screen   *termlib.Screen
+	parser   *termlib.Parser
+	screenMu sync.Mutex
 	// onExit is invoked when the read loop ends. keepProcessAlive is true when
 	// the ConPTY output pipe closed (EOF) while the root process was still
 	// STILL_ACTIVE — an anomaly (observed with MSYS2 -defterm shells) rather
@@ -131,33 +141,72 @@ type Pane struct {
 const maxPaneInputOverflow = 1024
 
 func newPane(paneID, sessionID, workDir, command string, args []string, cols, rows int, ptyInst *conpty.ConPTY, onExit func(sID, pID string, keepProcessAlive bool)) *Pane {
+	screen := termlib.NewScreen(cols, rows)
 	p := &Pane{
-		ID:          paneID,
-		SessionID:   sessionID,
-		WorkDir:     workDir,
-		Command:     command,
-		Args:        args,
-		Cols:        cols,
-		Rows:        rows,
-		PTY:         ptyInst,
-		Buffer:      NewRingBuffer(512 * 1024),
-		Clients:     make(map[*websocket.Conn]*clientView),
-		inCh:        make(chan []byte, 1024),
-		inDone:      make(chan struct{}),
-		modeTracker: NewVTModeTracker(),
-		onExit:      onExit,
+		ID:        paneID,
+		SessionID: sessionID,
+		WorkDir:   workDir,
+		Command:   command,
+		Args:      args,
+		Cols:      cols,
+		Rows:      rows,
+		PTY:       ptyInst,
+		Clients:   make(map[*websocket.Conn]*clientView),
+		inCh:      make(chan []byte, 1024),
+		inDone:    make(chan struct{}),
+		screen:    screen,
+		parser:    termlib.NewParser(screen),
+		onExit:    onExit,
 	}
 	go p.inputLoop()
 	return p
 }
 
-func (p *Pane) GetModePreamble() []byte {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.modeTracker == nil {
+// feedScreen parses an output chunk into the shadow screen model. Called from
+// the pane read loop for every ConPTY output chunk.
+func (p *Pane) feedScreen(chunk []byte) {
+	p.screenMu.Lock()
+	if p.parser != nil {
+		_, _ = p.parser.Write(chunk)
+	}
+	p.screenMu.Unlock()
+}
+
+// renderResync returns the byte stream a reconnecting client writes to a freshly
+// reset terminal to reconstruct the pane: scrollback history followed by the
+// visible screen. Returns nil when the model has not been initialised.
+func (p *Pane) renderResync() []byte {
+	p.screenMu.Lock()
+	defer p.screenMu.Unlock()
+	if p.screen == nil {
 		return nil
 	}
-	return p.modeTracker.ActivePreamble()
+	return p.screen.RenderResync()
+}
+
+// renderPreamble returns the DECSET sequences that put a freshly reset client
+// terminal into the same private-mode state as the shadow screen (alternate
+// buffer, mouse tracking, bracketed paste, ...). Derived from the parser's
+// state machine rather than a byte scan, so it cannot false-positive on mode
+// patterns embedded in OSC/DCS strings. Callers must hold pane.mu (lock order
+// pane.mu -> screenMu) so the preamble and resync reflect the same model state.
+func (p *Pane) renderPreamble() []byte {
+	p.screenMu.Lock()
+	defer p.screenMu.Unlock()
+	if p.screen == nil {
+		return nil
+	}
+	return p.screen.Preamble()
+}
+
+// resizeScreen keeps the shadow screen model in step with the pane's canonical
+// terminal size.
+func (p *Pane) resizeScreen(cols, rows int) {
+	p.screenMu.Lock()
+	defer p.screenMu.Unlock()
+	if p.screen != nil {
+		p.screen.Resize(cols, rows)
+	}
 }
 
 // WriteInput queues terminal input for the pane. Ordering is preserved: once
@@ -386,6 +435,11 @@ func (sm *SessionManager) HandleClientResize(paneID string, conn *websocket.Conn
 	if changed {
 		pane.Cols = newCols
 		pane.Rows = newRows
+		// Resize the shadow screen in the same lock hold that commits the
+		// canonical size (lock order pane.mu -> screenMu), so no output
+		// chunk can be parsed against the old dimensions once the size has
+		// changed.
+		pane.resizeScreen(newCols, newRows)
 	}
 	pane.mu.Unlock()
 
@@ -419,6 +473,9 @@ func (sm *SessionManager) HandleClientDetach(paneID string, conn *websocket.Conn
 	if changed {
 		pane.Cols = newCols
 		pane.Rows = newRows
+		// Keep the shadow screen in step with the canonical size inside the
+		// same lock hold (see HandleClientResize).
+		pane.resizeScreen(newCols, newRows)
 	}
 	pane.mu.Unlock()
 
@@ -785,19 +842,22 @@ func (p *Pane) readLoop() {
 			chunk := make([]byte, n)
 			copy(chunk, buf[:n])
 
-			// 1. Instantly write to RingBuffer
-			p.Buffer.Write(chunk)
-
 			p.mu.Lock()
-			// 2. Track active DECSET/DECRST terminal modes
-			if p.modeTracker != nil {
-				p.modeTracker.Process(chunk)
-			}
+			// Feed the shadow screen model and broadcast the chunk atomically
+			// under pane.mu. handleWSPane registers a new client and snapshots
+			// the resync under the same lock, so a chunk can never be BOTH
+			// captured by a resync snapshot AND queued as live output to that
+			// client — which would deliver it twice and ghost freshly created
+			// panes whose shell is still emitting startup output. The parser
+			// also maintains the active VT mode state behind the attach
+			// preamble (see Pane.renderPreamble).
+			p.feedScreen(chunk)
 
-			// 3. Non-blocking broadcast to all active client channels. A
+			// Non-blocking broadcast to all active client channels. A
 			// client that cannot keep up is disconnected instead of having
-			// output silently dropped: reconnecting replays the history
-			// buffer, which resynchronizes its terminal state.
+			// output silently dropped: on reconnect the client is
+			// resynchronised from the shadow screen model (scrollback +
+			// visible screen), not by replaying raw bytes.
 			var overflowed []*websocket.Conn
 			for _, cv := range p.Clients {
 				select {

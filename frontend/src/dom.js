@@ -8,6 +8,8 @@ export const dom = {
     btnRefreshSessionPanesEl: document.getElementById('btn-refresh-session-panes'),
     terminalWorkspaceEl: document.getElementById('terminal-container'),
     emptyStateEl: document.getElementById('empty-state'),
+    btnToggleHiddenPanesEl: document.getElementById('btn-toggle-hidden-panes'),
+    hiddenBtnBadgeEl: document.getElementById('hidden-btn-badge'),
 
     gitPanelEl: document.getElementById('git-panel'),
     gitBranchBadgeEl: document.getElementById('git-branch-badge'),

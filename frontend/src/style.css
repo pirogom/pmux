@@ -708,6 +708,232 @@ body.ctrl-pressed .pane-element:hover .pane-toolbar {
   border-color: var(--primary);
 }
 
+/* Pane toolbar text buttons (hide / move) */
+.pane-toolbar-btn.pane-btn-text {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.pane-toolbar-btn.pane-btn-text:hover {
+  color: #ffffff;
+}
+
+/* Drag handle: grab it and drop the pane onto another pane to swap positions */
+.pane-drag-handle {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: rgba(26, 29, 36, 0.85);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  user-select: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.pane-drag-handle:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.pane-drag-handle:active {
+  cursor: grabbing;
+}
+
+/* Drag & drop feedback */
+.pane-element.drag-source {
+  opacity: 0.55;
+}
+
+body.pane-drag-active .pane-element {
+  outline: 1px dashed var(--border);
+  outline-offset: -2px;
+}
+
+.pane-element.drag-over {
+  outline: 2px solid var(--primary) !important;
+  outline-offset: -2px;
+  background: rgba(82, 139, 255, 0.08);
+}
+
+/* Hidden Panes dropdown (opened from the ▣ Hidden toolbar button). Anchored
+   below the button with fixed positioning so it never covers terminal
+   content permanently. */
+.hidden-dropdown {
+  position: fixed;
+  z-index: 300;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(26, 29, 36, 0.98);
+  min-width: 240px;
+  max-width: 340px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+
+.hidden-dropdown-header {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.hidden-dropdown-empty {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 4px 0;
+}
+
+.hidden-pane-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hidden-pane-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hidden-pane-show-btn,
+.hidden-pane-show-all-btn {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.hidden-pane-show-btn:hover,
+.hidden-pane-show-all-btn:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.hidden-pane-show-all-btn {
+  align-self: flex-end;
+}
+
+/* Move Pane menu (opened from a pane's ✥ toolbar button). Lists every other
+   visible pane with its layout position so the target is explicit. */
+.move-pane-menu {
+  position: absolute;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(26, 29, 36, 0.98);
+  min-width: 220px;
+  max-width: 300px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+
+.move-pane-menu-header {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 2px 4px 6px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.move-pane-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.move-pane-menu-item:hover {
+  background: var(--bg-card-hover, rgba(77, 120, 204, 0.15));
+  border-color: var(--border);
+}
+
+.move-pane-menu-pos {
+  flex-shrink: 0;
+  min-width: 58px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: rgba(13, 14, 17, 0.8);
+  color: var(--primary, #528bff);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 10px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.move-pane-menu-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.move-pane-menu-item:hover .move-pane-menu-label {
+  color: var(--text-bright);
+}
+
+.move-pane-menu-empty {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 6px 4px;
+}
+
+/* Placeholder shown when every pane of a session is hidden */
+.all-panes-hidden {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--text-muted);
+}
+
+.all-panes-hidden-message {
+  font-size: 13px;
+}
+
 .xterm-instance {
   width: 100%;
   height: 100%;

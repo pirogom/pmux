@@ -9,7 +9,11 @@ export const state = {
     profileFolders: [],
     detectedPresets: [],
     activePanesMap: new Map(), // paneId -> { term, ws, element }
-    currentGitPollInterval: 3
+    currentGitPollInterval: 3,
+    // Client-side view state: sessionId -> [paneId] of panes hidden from the
+    // layout. Hiding a pane never touches its process or connection; it is
+    // only skipped when rendering the split layout.
+    hiddenPanes: {}
 };
 
 export function getActiveWorkDir() {

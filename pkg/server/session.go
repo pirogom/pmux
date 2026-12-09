@@ -828,6 +828,69 @@ func insertLayoutNode(current *LayoutNode, parentID, newID string, dir SplitDire
 	return current
 }
 
+// SwapPanePositions exchanges the layout positions of two panes within a
+// session. The panes themselves (processes, PTYs, client connections) are
+// untouched — only their places in the layout tree are swapped, so each pane
+// appears where the other one was.
+func (sm *SessionManager) SwapPanePositions(sessionID, paneID, targetPaneID string) error {
+	sm.mu.Lock()
+	sess, ok := sm.sessions[sessionID]
+	if !ok {
+		sm.mu.Unlock()
+		return fmt.Errorf("session not found: %s", sessionID)
+	}
+	if _, ok := sess.Panes[paneID]; !ok {
+		sm.mu.Unlock()
+		return fmt.Errorf("pane not found: %s", paneID)
+	}
+	if _, ok := sess.Panes[targetPaneID]; !ok {
+		sm.mu.Unlock()
+		return fmt.Errorf("target pane not found: %s", targetPaneID)
+	}
+	if !swapLayoutLeafIDs(sess.Layout, paneID, targetPaneID) {
+		sm.mu.Unlock()
+		return fmt.Errorf("panes not found in session layout: %s / %s", paneID, targetPaneID)
+	}
+	layoutSnapshot, layoutSeq := persistLayoutLocked(sess)
+	sm.mu.Unlock()
+
+	// Persist layout changes outside the lock (config I/O must not block the
+	// session API).
+	saveLayoutSnapshot(sess, layoutSnapshot, layoutSeq)
+	sm.notifyChange("session_updated", map[string]interface{}{"sessionId": sessionID, "action": "swap-pane"})
+	return nil
+}
+
+// swapLayoutLeafIDs exchanges the IDs of the two leaf nodes carrying the given
+// pane IDs, effectively swapping their positions in the layout tree. It
+// returns false when either ID is not present, leaving the tree untouched.
+func swapLayoutLeafIDs(node *LayoutNode, idA, idB string) bool {
+	if node == nil || idA == "" || idB == "" || idA == idB {
+		return false
+	}
+	var nodeA, nodeB *LayoutNode
+	var find func(n *LayoutNode)
+	find = func(n *LayoutNode) {
+		if n == nil {
+			return
+		}
+		if n.ID == idA && nodeA == nil {
+			nodeA = n
+		} else if n.ID == idB && nodeB == nil {
+			nodeB = n
+		}
+		for _, child := range n.Children {
+			find(child)
+		}
+	}
+	find(node)
+	if nodeA == nil || nodeB == nil {
+		return false
+	}
+	nodeA.ID, nodeB.ID = idB, idA
+	return true
+}
+
 // stillActiveExitCode is the Win32 STILL_ACTIVE sentinel returned by
 // GetExitCodeProcess for a process that has not exited yet.
 const stillActiveExitCode = 259

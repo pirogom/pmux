@@ -112,6 +112,7 @@ func (s *Server) Start() error {
 	mux.HandleFunc("POST /api/sessions", s.handleSessions)
 	mux.HandleFunc("POST /api/sessions/split", s.handleSplit)
 	mux.HandleFunc("POST /api/sessions/close-pane", s.handleClosePane)
+	mux.HandleFunc("POST /api/sessions/swap-pane", s.handleSwapPane)
 	mux.HandleFunc("POST /api/sessions/close-session", s.handleCloseSession)
 	mux.HandleFunc("POST /api/sessions/rename", s.handleRenameSession)
 	mux.HandleFunc("POST /api/sessions/active-pane", s.handleSetActivePane)
@@ -355,6 +356,31 @@ func (s *Server) handleClosePane(w http.ResponseWriter, r *http.Request) {
 
 	err := s.sessionMgr.ClosePane(req.SessionID, req.PaneID)
 	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]bool{"success": true})
+}
+
+func (s *Server) handleSwapPane(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		SessionID    string `json:"sessionId"`
+		PaneID       string `json:"paneId"`
+		TargetPaneID string `json:"targetPaneId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if err := s.sessionMgr.SwapPanePositions(req.SessionID, req.PaneID, req.TargetPaneID); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

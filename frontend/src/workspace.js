@@ -25,6 +25,7 @@ export async function refreshSessions() {
                 throw e;
             }
         }
+        pruneHiddenPanes(null);
 
         if (state.activeSession) {
             const updatedActiveSess = state.sessions.find(s => s.id === state.activeSession.id);
@@ -49,6 +50,7 @@ export async function refreshSessions() {
         }
 
         renderSessionList();
+        updateHiddenPanesToolbar();
     } catch (e) {
         console.error('Failed to refresh sessions:', e);
     }
@@ -110,12 +112,15 @@ async function closeSession(sessionId, sessionName) {
         if (state.activeSession && state.activeSession.id === sessionId) {
             state.activeSession = null;
             state.activePaneId = null;
+            dismissMovePaneMenu();
+            closeHiddenDropdown();
             dom.terminalWorkspaceEl.innerHTML = '';
             dom.emptyStateEl.style.display = 'flex';
             dom.activeSessionTitleEl.textContent = 'No Active Session';
             if (dom.btnRenameSessionEl) dom.btnRenameSessionEl.classList.add('hidden');
             if (dom.btnOpenWorkFolderEl) dom.btnOpenWorkFolderEl.classList.add('hidden');
             if (dom.btnRefreshSessionPanesEl) dom.btnRefreshSessionPanesEl.classList.add('hidden');
+            updateHiddenPanesToolbar();
         }
 
         await refreshSessions();
@@ -272,12 +277,15 @@ export function showEmptyState() {
     // No session remains, so every cached terminal can be released.
     [...state.activePanesMap.keys()].forEach(disposePane);
     closeTodoModal();
+    dismissMovePaneMenu();
+    closeHiddenDropdown();
     setSessionTitle('No Active Session');
     if (dom.btnRenameSessionEl) dom.btnRenameSessionEl.classList.add('hidden');
     if (dom.btnOpenWorkFolderEl) dom.btnOpenWorkFolderEl.classList.add('hidden');
     if (dom.btnRefreshSessionPanesEl) dom.btnRefreshSessionPanesEl.classList.add('hidden');
     if (dom.terminalWorkspaceEl) dom.terminalWorkspaceEl.innerHTML = '';
     if (dom.emptyStateEl) dom.emptyStateEl.style.display = 'flex';
+    updateHiddenPanesToolbar();
     renderSessionList();
 }
 
@@ -302,6 +310,7 @@ export async function attachToSession(sessionId) {
 
     // Cleanup any deleted/orphan panes from activePanesMap (across all sessions)
     cleanupOrphanPanes();
+    pruneHiddenPanes(sess);
 
     // Render Terminal Grid layout. Restore the user's splitter ratios when the
     // layout shape has not changed since they were saved.
@@ -310,11 +319,21 @@ export async function attachToSession(sessionId) {
     dom.emptyStateEl.style.display = 'none';
 
     const layoutContainer = renderLayoutTree(sess.layout, sess);
-    dom.terminalWorkspaceEl.appendChild(layoutContainer);
+    dom.terminalWorkspaceEl.appendChild(layoutContainer || createAllPanesHiddenPlaceholder(sess));
+    dismissMovePaneMenu();
+    closeHiddenDropdown();
+    updateHiddenPanesToolbar();
 
-    // Set focus to active pane
-    if (sess.activePaneId && state.activePanesMap.has(sess.activePaneId)) {
-        setActivePane(sess.activePaneId, false);
+    // Set focus to active pane. If the server's active pane is hidden in this
+    // client, fall back to the first visible pane so the workspace always
+    // keeps a focused terminal (the server-side active pane is not changed —
+    // other clients may still be viewing it).
+    let focusPaneId = sess.activePaneId;
+    if (focusPaneId && isPaneHidden(sess.id, focusPaneId)) {
+        focusPaneId = findNextVisiblePaneId(sess, null);
+    }
+    if (focusPaneId && state.activePanesMap.has(focusPaneId)) {
+        setActivePane(focusPaneId, false);
     }
     
     // Coordinated reflow pass to calculate layout and synchronize ConPTY geometry
@@ -380,23 +399,122 @@ function saveLayoutRatios(sess) {
     }
 }
 
-function renderLayoutTree(node, sess, isRoot = true) {
-    if (!node) return document.createElement('div');
+// --- Hidden Panes (client-side view state) ---
+//
+// Hiding a pane is a per-client display preference: the pane's process and
+// WebSocket connection stay alive, it is only skipped when rendering the
+// layout tree, so the remaining panes expand to fill its area. Restoring the
+// pane re-renders the split layout exactly as before. The state is kept in
+// localStorage per session id so it survives session switches and app
+// restarts; pane ids are only meaningful while the daemon session exists, so
+// stale ids are pruned whenever sessions are refreshed or attached.
+
+const HIDDEN_PANES_KEY = 'pmux_hidden_panes';
+
+function loadHiddenPanes() {
+    try {
+        const all = JSON.parse(localStorage.getItem(HIDDEN_PANES_KEY) || '{}');
+        state.hiddenPanes = (all && typeof all === 'object' && !Array.isArray(all)) ? all : {};
+    } catch (e) {
+        state.hiddenPanes = {};
+    }
+}
+
+function saveHiddenPanes() {
+    try {
+        localStorage.setItem(HIDDEN_PANES_KEY, JSON.stringify(state.hiddenPanes));
+    } catch (e) {
+        // ignore quota/storage errors
+    }
+}
+
+function getHiddenPaneIds(sessionId) {
+    return (state.hiddenPanes && state.hiddenPanes[sessionId]) || [];
+}
+
+function isPaneHidden(sessionId, paneId) {
+    return getHiddenPaneIds(sessionId).indexOf(paneId) !== -1;
+}
+
+function addHiddenPane(sessionId, paneId) {
+    const list = state.hiddenPanes[sessionId] || (state.hiddenPanes[sessionId] = []);
+    if (list.indexOf(paneId) === -1) list.push(paneId);
+}
+
+function removeHiddenPane(sessionId, paneId) {
+    const list = state.hiddenPanes[sessionId];
+    if (!list) return;
+    const idx = list.indexOf(paneId);
+    if (idx !== -1) list.splice(idx, 1);
+    if (list.length === 0) delete state.hiddenPanes[sessionId];
+}
+
+// pruneHiddenPanes drops hidden-pane bookkeeping for sessions (and, when sess
+// is given, panes of that session) that no longer exist — closed sessions,
+// closed panes or a restarted daemon.
+function pruneHiddenPanes(sess) {
+    let changed = false;
+    const validSessionIds = new Set((state.sessions || []).map(s => s.id));
+    Object.keys(state.hiddenPanes || {}).forEach(sid => {
+        if (!validSessionIds.has(sid)) {
+            delete state.hiddenPanes[sid];
+            changed = true;
+            return;
+        }
+        if (sess && sid === sess.id && sess.panes) {
+            const before = state.hiddenPanes[sid].length;
+            state.hiddenPanes[sid] = state.hiddenPanes[sid].filter(pid => !!sess.panes[pid]);
+            if (state.hiddenPanes[sid].length !== before) changed = true;
+            if (state.hiddenPanes[sid].length === 0) {
+                delete state.hiddenPanes[sid];
+            }
+        }
+    });
+    if (changed) saveHiddenPanes();
+}
+
+loadHiddenPanes();
+
+function renderLayoutTree(node, sess, isRoot = true, fillParent = false) {
+    if (!node) return null;
 
     if (node.id) {
-        // Leaf Node -> Terminal Pane
+        // Leaf Node -> Terminal Pane (hidden panes are skipped entirely)
+        if (isPaneHidden(sess.id, node.id)) return null;
+
         const paneEl = document.createElement('div');
         paneEl.className = 'pane-element';
         paneEl.id = `pane-box-${node.id}`;
-        if (!isRoot) {
-            paneEl.style.flex = `${node.ratio || 1} 1 0%`;
-        } else {
+        if (isRoot || fillParent) {
             paneEl.style.flex = '1 1 100%';
             paneEl.style.height = '100%';
             paneEl.style.width = '100%';
+        } else {
+            paneEl.style.flex = `${node.ratio || 1} 1 0%`;
         }
         paneEl.addEventListener('click', () => {
             setActivePane(node.id);
+        });
+
+        // Drag & drop: dropping this pane onto another pane exchanges their
+        // layout positions. Only the dedicated toolbar handle starts a drag,
+        // so normal terminal text selection is never affected.
+        paneEl.addEventListener('dragover', (e) => {
+            if (!paneDragSourceId || paneDragSourceId === node.id) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            paneEl.classList.add('drag-over');
+        });
+        paneEl.addEventListener('dragleave', () => {
+            paneEl.classList.remove('drag-over');
+        });
+        paneEl.addEventListener('drop', (e) => {
+            e.preventDefault();
+            paneEl.classList.remove('drag-over');
+            const srcId = paneDragSourceId || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '');
+            if (srcId && srcId !== node.id && sess.panes[srcId]) {
+                swapPanes(srcId, node.id);
+            }
         });
 
         const paneData = sess.panes[node.id];
@@ -407,6 +525,29 @@ function renderLayoutTree(node, sess, isRoot = true) {
         // Pane Extension Toolbar (Visible ONLY when Ctrl key is pressed)
         const paneToolbar = document.createElement('div');
         paneToolbar.className = 'pane-toolbar';
+
+        // Drag Handle (drag onto another pane to swap positions)
+        const dragHandle = document.createElement('span');
+        dragHandle.className = 'pane-drag-handle';
+        dragHandle.textContent = '⠿';
+        dragHandle.title = 'Drag onto another pane to swap positions';
+        dragHandle.draggable = true;
+        dragHandle.addEventListener('dragstart', (e) => {
+            paneDragSourceId = node.id;
+            paneEl.classList.add('drag-source');
+            document.body.classList.add('pane-drag-active');
+            if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', node.id);
+            }
+        });
+        dragHandle.addEventListener('dragend', () => {
+            paneDragSourceId = null;
+            paneEl.classList.remove('drag-source');
+            document.body.classList.remove('pane-drag-active');
+            document.querySelectorAll('.pane-element.drag-over').forEach(el => el.classList.remove('drag-over'));
+        });
+        paneToolbar.appendChild(dragHandle);
 
         const sshToolbarBtn = document.createElement('button');
         sshToolbarBtn.className = 'pane-toolbar-btn';
@@ -423,6 +564,34 @@ function renderLayoutTree(node, sess, isRoot = true) {
             openSSHManager(sess.id, node.id);
         });
         paneToolbar.appendChild(sshToolbarBtn);
+
+        // Hide Pane Button (Visible and enabled ONLY when Ctrl key is pressed)
+        const hideBtn = document.createElement('button');
+        hideBtn.className = 'pane-toolbar-btn pane-btn-text';
+        hideBtn.textContent = '➖';
+        hideBtn.title = 'Hide Pane (Ctrl + Click)';
+        hideBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!e.ctrlKey && !document.body.classList.contains('ctrl-pressed')) {
+                return;
+            }
+            hidePane(node.id);
+        });
+        paneToolbar.appendChild(hideBtn);
+
+        // Move Pane Button (Visible and enabled ONLY when Ctrl key is pressed)
+        const moveBtn = document.createElement('button');
+        moveBtn.className = 'pane-toolbar-btn pane-btn-text';
+        moveBtn.textContent = '✥';
+        moveBtn.title = 'Move Pane (Ctrl + Click)';
+        moveBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!e.ctrlKey && !document.body.classList.contains('ctrl-pressed')) {
+                return;
+            }
+            openMovePaneMenu(node.id, moveBtn);
+        });
+        paneToolbar.appendChild(moveBtn);
         paneEl.appendChild(paneToolbar);
 
         // Close Pane Button (Visible and enabled ONLY when Ctrl key is pressed)
@@ -445,30 +614,41 @@ function renderLayoutTree(node, sess, isRoot = true) {
         return paneEl;
     }
 
-    // Branch Node -> Split Container
+    // Branch Node -> Split Container. Hidden leaves are excluded; a branch
+    // left with a single visible child collapses so that child fills the
+    // branch's whole area (restoring the pane re-expands the split).
+    const visibleChildren = (node.children || []).filter(c => !(c.id && isPaneHidden(sess.id, c.id)));
+    if (visibleChildren.length === 0) return null;
+
     const container = document.createElement('div');
     container.className = `pane-container ${node.direction}`;
-    if (!isRoot) {
-        container.style.flex = `${node.ratio || 1} 1 0%`;
-    } else {
+    if (isRoot || fillParent) {
         container.style.flex = '1 1 100%';
         container.style.height = '100%';
         container.style.width = '100%';
+    } else {
+        container.style.flex = `${node.ratio || 1} 1 0%`;
     }
 
-    if (node.children && node.children.length > 0) {
-        node.children.forEach((childNode, index) => {
-            if (index > 0) {
-                // Insert Resizable Splitter Handle between child nodes
-                const splitter = document.createElement('div');
-                splitter.className = 'pane-splitter';
-                makeSplitterResizable(splitter, container, node.direction, node.children[index - 1], childNode);
-                container.appendChild(splitter);
-            }
-            const childEl = renderLayoutTree(childNode, sess, false);
-            container.appendChild(childEl);
-        });
-    }
+    const singleVisible = visibleChildren.length === 1;
+    let prevEl = null;
+    let prevNode = null;
+    visibleChildren.forEach(childNode => {
+        const childEl = renderLayoutTree(childNode, sess, false, singleVisible);
+        if (!childEl) return; // whole subtree hidden -> skip
+        if (prevEl) {
+            // Insert Resizable Splitter Handle between visible child nodes
+            const splitter = document.createElement('div');
+            splitter.className = 'pane-splitter';
+            makeSplitterResizable(splitter, container, node.direction, prevNode, childNode);
+            container.appendChild(splitter);
+        }
+        container.appendChild(childEl);
+        prevEl = childEl;
+        prevNode = childNode;
+    });
+
+    if (!prevEl) return null; // every rendered child collapsed
     return container;
 }
 
@@ -528,6 +708,395 @@ function makeSplitterResizable(splitter, container, direction, prevNode, nextNod
     };
 
     splitter.addEventListener('mousedown', onMouseDown);
+}
+
+// --- Hide / Restore / Swap Panes ---
+
+// describePane returns a short human label for a pane (its work folder name,
+// falling back to the launch command) used in the hidden-panes list.
+function describePane(pane) {
+    if (!pane) return 'Pane';
+    const wd = pane.workDir || '';
+    if (wd) {
+        const parts = wd.split(/[\\/]+/).filter(Boolean);
+        if (parts.length > 0) return parts[parts.length - 1];
+    }
+    return pane.command || 'Pane';
+}
+
+// findNextVisiblePaneId returns the first visible pane in layout order
+// (excluding excludeId), or null when no visible pane remains.
+function findNextVisiblePaneId(sess, excludeId) {
+    const ids = [];
+    const walk = (node) => {
+        if (!node || ids.length > 0) return;
+        if (node.id) {
+            if (node.id !== excludeId && !isPaneHidden(sess.id, node.id)) ids.push(node.id);
+            return;
+        }
+        (node.children || []).forEach(walk);
+    };
+    walk(sess.layout);
+    return ids.length > 0 ? ids[0] : null;
+}
+
+// rerenderActiveLayout re-renders only the terminal workspace (layout tree +
+// hidden-panes state) without the side effects of a full session attach.
+function rerenderActiveLayout() {
+    const sess = state.activeSession;
+    if (!sess) return;
+    dismissMovePaneMenu();
+    dom.terminalWorkspaceEl.innerHTML = '';
+    const layoutContainer = renderLayoutTree(sess.layout, sess);
+    dom.terminalWorkspaceEl.appendChild(layoutContainer || createAllPanesHiddenPlaceholder(sess));
+    updateHiddenPanesToolbar();
+    if (state.activePaneId) {
+        setActivePane(state.activePaneId, false);
+    }
+    requestAnimationFrame(() => {
+        reflowAllPanes(true, false);
+    });
+}
+
+function hidePane(paneId) {
+    const sess = state.activeSession;
+    if (!sess || !sess.panes || !sess.panes[paneId]) return;
+    if (isPaneHidden(sess.id, paneId)) return;
+
+    addHiddenPane(sess.id, paneId);
+    saveHiddenPanes();
+
+    // If the hidden pane held focus, move focus to the next visible pane so
+    // the workspace never loses its active terminal.
+    if (state.activePaneId === paneId) {
+        const nextId = findNextVisiblePaneId(sess, paneId);
+        if (nextId) {
+            sess.activePaneId = nextId;
+            setActivePane(nextId, true);
+        } else {
+            state.activePaneId = null;
+        }
+    }
+
+    rerenderActiveLayout();
+    showToast('Pane hidden — restore it from the ▣ Hidden button in the toolbar.', 'info');
+}
+
+function restorePane(paneId) {
+    const sess = state.activeSession;
+    if (!sess) return;
+    removeHiddenPane(sess.id, paneId);
+    saveHiddenPanes();
+    rerenderActiveLayout();
+}
+
+function restoreAllPanes() {
+    const sess = state.activeSession;
+    if (!sess) return;
+    delete state.hiddenPanes[sess.id];
+    saveHiddenPanes();
+    rerenderActiveLayout();
+}
+
+// collectVisibleLeafIds appends the ids of all visible leaf panes under node
+// in layout order.
+function collectVisibleLeafIds(node, sess, out) {
+    if (!node) return out;
+    if (node.id) {
+        if (!isPaneHidden(sess.id, node.id)) out.push(node.id);
+        return out;
+    }
+    (node.children || []).forEach(child => collectVisibleLeafIds(child, sess, out));
+    return out;
+}
+
+// swapPanes exchanges the layout positions of two panes through the daemon.
+// Pane processes keep running; only their places in the split layout swap.
+async function swapPanes(paneId, targetId) {
+    const sess = state.activeSession;
+    if (!sess) return;
+
+    try {
+        if (window.go && window.go.main && window.go.main.App && window.go.main.App.SwapPane) {
+            await window.go.main.App.SwapPane({ sessionId: sess.id, paneId, targetPaneId: targetId });
+        } else {
+            await apiPost('/api/sessions/swap-pane', { sessionId: sess.id, paneId, targetPaneId: targetId });
+        }
+
+        await refreshSessions();
+        if (state.activeSession) {
+            attachToSession(state.activeSession.id);
+        }
+        showToast('Pane moved', 'success');
+    } catch (e) {
+        showToast('Failed to move pane: ' + (e.message || e), 'error');
+    }
+}
+
+// computePanePositions maps every pane id in the layout to a human-readable
+// position label built from the split tree ("left", "right", "right-top",
+// "left-bottom", ...), so the move menu can show exactly where a pane sits.
+function computePanePositions(sess) {
+    const positions = new Map();
+    const walk = (node, prefix) => {
+        if (!node) return;
+        if (node.id) {
+            positions.set(node.id, prefix || 'center');
+            return;
+        }
+        const labels = node.direction === 'horizontal' ? ['top', 'bottom'] : ['left', 'right'];
+        (node.children || []).forEach((child, i) => {
+            const label = labels[i] || String(i + 1);
+            walk(child, prefix ? `${prefix}-${label}` : label);
+        });
+    };
+    walk(sess.layout, '');
+    return positions;
+}
+
+// --- Move Pane Menu / Drag & Drop ---
+//
+// paneDragSourceId tracks the pane currently being dragged by its toolbar
+// handle; dropping it onto another pane exchanges their layout positions
+// (same daemon API the ✥ move menu uses). closeMovePaneMenuFn dismisses the
+// open move menu — it lists every other visible pane together with its layout
+// position, so the user picks the exact target position instead of guessing
+// what an automatic swap would do.
+
+let paneDragSourceId = null;
+let closeMovePaneMenuFn = null;
+
+function dismissMovePaneMenu() {
+    if (closeMovePaneMenuFn) closeMovePaneMenuFn();
+}
+
+function openMovePaneMenu(paneId, anchorBtn) {
+    dismissMovePaneMenu();
+    const sess = state.activeSession;
+    if (!sess || !sess.panes) return;
+
+    const positions = computePanePositions(sess);
+    // Targets in layout order: every other pane that exists in the layout and
+    // is visible in this client (hidden panes cannot be moved to visibly).
+    const orderedVisible = collectVisibleLeafIds(sess.layout, sess, []);
+    const targets = orderedVisible.filter(id => id !== paneId && !!sess.panes[id]);
+
+    const menu = document.createElement('div');
+    menu.className = 'move-pane-menu';
+
+    const header = document.createElement('div');
+    header.className = 'move-pane-menu-header';
+    const srcLabel = describePane(sess.panes[paneId]);
+    const srcPos = positions.get(paneId) || '?';
+    header.textContent = `Move "${srcLabel}" (${srcPos}) to:`;
+    menu.appendChild(header);
+
+    if (targets.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'move-pane-menu-empty';
+        empty.textContent = 'No other visible pane to move to';
+        menu.appendChild(empty);
+    } else {
+        targets.forEach(targetId => {
+            const item = document.createElement('button');
+            item.className = 'move-pane-menu-item';
+            item.type = 'button';
+
+            const posEl = document.createElement('span');
+            posEl.className = 'move-pane-menu-pos';
+            posEl.textContent = positions.get(targetId) || '?';
+
+            const labelEl = document.createElement('span');
+            labelEl.className = 'move-pane-menu-label';
+            labelEl.textContent = describePane(sess.panes[targetId]);
+            labelEl.title = sess.panes[targetId].workDir || sess.panes[targetId].command || targetId;
+
+            item.appendChild(posEl);
+            item.appendChild(labelEl);
+            item.addEventListener('click', () => {
+                dismissMovePaneMenu();
+                swapPanes(paneId, targetId);
+            });
+            menu.appendChild(item);
+        });
+    }
+
+    // Anchor the menu below its toolbar button, clamped inside the workspace.
+    dom.terminalWorkspaceEl.appendChild(menu);
+    const wsRect = dom.terminalWorkspaceEl.getBoundingClientRect();
+    const btnRect = anchorBtn.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    let left = btnRect.left - wsRect.left;
+    let top = btnRect.bottom - wsRect.top + 4;
+    left = Math.max(4, Math.min(left, wsRect.width - menuRect.width - 4));
+    // Flip above the anchor when the menu would overflow the workspace bottom.
+    if (top + menuRect.height > wsRect.height - 4 && btnRect.top - wsRect.top - menuRect.height - 4 > 0) {
+        top = btnRect.top - wsRect.top - menuRect.height - 4;
+    }
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+
+    const onDocMouseDown = (e) => {
+        if (!menu.contains(e.target)) dismissMovePaneMenu();
+    };
+    const onKeyDown = (e) => {
+        if (e.key === 'Escape') dismissMovePaneMenu();
+    };
+    // Attach after the opening click has finished propagating.
+    setTimeout(() => document.addEventListener('mousedown', onDocMouseDown), 0);
+    document.addEventListener('keydown', onKeyDown);
+
+    closeMovePaneMenuFn = () => {
+        document.removeEventListener('mousedown', onDocMouseDown);
+        document.removeEventListener('keydown', onKeyDown);
+        menu.remove();
+        closeMovePaneMenuFn = null;
+    };
+}
+
+// createAllPanesHiddenPlaceholder is shown when every pane of the session is
+// hidden, so the workspace never looks broken.
+function createAllPanesHiddenPlaceholder(sess) {
+    const ph = document.createElement('div');
+    ph.className = 'all-panes-hidden';
+    const msg = document.createElement('div');
+    msg.className = 'all-panes-hidden-message';
+    msg.textContent = 'All panes in this session are hidden.';
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-primary';
+    btn.textContent = 'Show all panes';
+    btn.addEventListener('click', () => restoreAllPanes());
+    ph.appendChild(msg);
+    ph.appendChild(btn);
+    return ph;
+}
+
+// --- Hidden Panes Toolbar Dropdown ---
+//
+// The top toolbar "▣ Hidden" button carries a count badge and opens a small
+// dropdown listing the hidden panes of the active session, so restoring them
+// never covers terminal content (the previous bottom bar did).
+
+let hiddenDropdownEl = null;
+
+function getActiveHiddenPaneIds() {
+    const sess = state.activeSession;
+    if (!sess || !sess.panes) return [];
+    return getHiddenPaneIds(sess.id).filter(pid => !!sess.panes[pid]);
+}
+
+// updateHiddenPanesToolbar refreshes the badge count and the open dropdown.
+function updateHiddenPanesToolbar() {
+    const count = getActiveHiddenPaneIds().length;
+    if (dom.hiddenBtnBadgeEl) {
+        dom.hiddenBtnBadgeEl.textContent = String(count);
+        dom.hiddenBtnBadgeEl.classList.toggle('hidden', count === 0);
+    }
+    if (hiddenDropdownEl) {
+        renderHiddenDropdownContent();
+    }
+}
+
+function renderHiddenDropdownContent() {
+    if (!hiddenDropdownEl) return;
+    hiddenDropdownEl.innerHTML = '';
+
+    const header = document.createElement('div');
+    header.className = 'hidden-dropdown-header';
+    header.textContent = 'Hidden Panes';
+    hiddenDropdownEl.appendChild(header);
+
+    const sess = state.activeSession;
+    const hiddenIds = getActiveHiddenPaneIds();
+
+    if (!sess) {
+        const empty = document.createElement('div');
+        empty.className = 'hidden-dropdown-empty';
+        empty.textContent = 'No active session';
+        hiddenDropdownEl.appendChild(empty);
+        return;
+    }
+    if (hiddenIds.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'hidden-dropdown-empty';
+        empty.textContent = 'No hidden panes';
+        hiddenDropdownEl.appendChild(empty);
+        return;
+    }
+
+    hiddenIds.forEach(paneId => {
+        const pane = sess.panes[paneId];
+        const row = document.createElement('div');
+        row.className = 'hidden-pane-row';
+
+        const label = document.createElement('span');
+        label.className = 'hidden-pane-label';
+        label.textContent = describePane(pane);
+        label.title = (pane && (pane.workDir || pane.command)) || paneId;
+
+        const showBtn = document.createElement('button');
+        showBtn.className = 'hidden-pane-show-btn';
+        showBtn.textContent = 'Show';
+        showBtn.title = 'Show this pane again';
+        showBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            restorePane(paneId);
+        });
+
+        row.appendChild(label);
+        row.appendChild(showBtn);
+        hiddenDropdownEl.appendChild(row);
+    });
+
+    if (hiddenIds.length > 1) {
+        const showAllBtn = document.createElement('button');
+        showAllBtn.className = 'hidden-pane-show-all-btn';
+        showAllBtn.textContent = 'Show all';
+        showAllBtn.title = 'Show all hidden panes';
+        showAllBtn.addEventListener('click', () => restoreAllPanes());
+        hiddenDropdownEl.appendChild(showAllBtn);
+    }
+}
+
+function closeHiddenDropdown() {
+    if (!hiddenDropdownEl) return;
+    document.removeEventListener('mousedown', onHiddenDropdownOutside, true);
+    document.removeEventListener('keydown', onHiddenDropdownKey);
+    hiddenDropdownEl.remove();
+    hiddenDropdownEl = null;
+}
+
+function onHiddenDropdownOutside(e) {
+    if (!hiddenDropdownEl) return;
+    if (hiddenDropdownEl.contains(e.target)) return;
+    if (dom.btnToggleHiddenPanesEl && dom.btnToggleHiddenPanesEl.contains(e.target)) return; // toggle handles it
+    closeHiddenDropdown();
+}
+
+function onHiddenDropdownKey(e) {
+    if (e.key === 'Escape') closeHiddenDropdown();
+}
+
+function toggleHiddenPanesDropdown() {
+    if (hiddenDropdownEl) {
+        closeHiddenDropdown();
+        return;
+    }
+    hiddenDropdownEl = document.createElement('div');
+    hiddenDropdownEl.className = 'hidden-dropdown';
+    renderHiddenDropdownContent();
+    document.body.appendChild(hiddenDropdownEl);
+
+    // Anchor below the toolbar button, right-aligned with it.
+    const btn = dom.btnToggleHiddenPanesEl;
+    if (btn) {
+        const r = btn.getBoundingClientRect();
+        hiddenDropdownEl.style.top = `${r.bottom + 6}px`;
+        hiddenDropdownEl.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+    }
+
+    setTimeout(() => document.addEventListener('mousedown', onHiddenDropdownOutside, true), 0);
+    document.addEventListener('keydown', onHiddenDropdownKey);
 }
 
 function initCollapsibleSidebarSections() {
@@ -1160,6 +1729,10 @@ export function initWorkspaceEvents() {
         } else {
             showToast('No active pane to split', 'error');
         }
+    });
+
+    addClick('btn-toggle-hidden-panes', () => {
+        toggleHiddenPanesDropdown();
     });
 
     addClick('btn-rename-session', () => startEditingSessionTitle());

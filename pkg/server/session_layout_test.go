@@ -82,3 +82,67 @@ func TestInsertLayoutNode_ResizedRatioPreservation(t *testing.T) {
 		t.Errorf("expected right branch direction to be horizontal, got %s", rightBranch.Direction)
 	}
 }
+
+func TestSwapLayoutLeafIDs(t *testing.T) {
+	// Layout: root[ A | root2[ B | C ] ]
+	root := &LayoutNode{ID: "A"}
+	root = insertLayoutNode(root, "A", "B", SplitVertical)
+	root = insertLayoutNode(root, "B", "C", SplitVertical)
+
+	if !swapLayoutLeafIDs(root, "A", "C") {
+		t.Fatalf("expected swap of A and C to succeed")
+	}
+	if root.Children[0].ID != "C" {
+		t.Errorf("expected first child to be C after swap, got %s", root.Children[0].ID)
+	}
+	rightBranch := root.Children[1]
+	if rightBranch.Children[0].ID != "B" {
+		t.Errorf("expected B to keep its position, got %s", rightBranch.Children[0].ID)
+	}
+	if rightBranch.Children[1].ID != "A" {
+		t.Errorf("expected A to move into the right branch, got %s", rightBranch.Children[1].ID)
+	}
+
+	// An unknown ID must fail without mutating the tree.
+	if swapLayoutLeafIDs(root, "A", "ZZZ") {
+		t.Errorf("expected swap with unknown pane id to fail")
+	}
+	if root.Children[0].ID != "C" || root.Children[1].Children[1].ID != "A" {
+		t.Errorf("failed swap must not mutate the layout tree")
+	}
+	// Same ID is rejected.
+	if swapLayoutLeafIDs(root, "B", "B") {
+		t.Errorf("expected same-id swap to fail")
+	}
+}
+
+func TestSwapPanePositions(t *testing.T) {
+	sm := NewSessionManager()
+	sess := &Session{
+		ID:           "sess_swap_test",
+		Panes:        map[string]*Pane{"A": {ID: "A"}, "B": {ID: "B"}},
+		ActivePaneID: "A",
+		Layout: &LayoutNode{
+			Direction: SplitVertical,
+			Children:  []*LayoutNode{{ID: "A"}, {ID: "B"}},
+		},
+	}
+	sm.sessions[sess.ID] = sess
+	sm.panes["A"] = sess.Panes["A"]
+	sm.panes["B"] = sess.Panes["B"]
+
+	if err := sm.SwapPanePositions(sess.ID, "A", "B"); err != nil {
+		t.Fatalf("SwapPanePositions failed: %v", err)
+	}
+	if sess.Layout.Children[0].ID != "B" || sess.Layout.Children[1].ID != "A" {
+		t.Errorf("expected panes to exchange positions, got %s / %s",
+			sess.Layout.Children[0].ID, sess.Layout.Children[1].ID)
+	}
+
+	if err := sm.SwapPanePositions("missing-session", "A", "B"); err == nil {
+		t.Errorf("expected error for missing session")
+	}
+	if err := sm.SwapPanePositions(sess.ID, "A", "missing-pane"); err == nil {
+		t.Errorf("expected error for missing target pane")
+	}
+}

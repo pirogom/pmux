@@ -414,6 +414,26 @@ func (a *App) SplitPane(req SplitPaneReq) (map[string]interface{}, error) {
 	return result, nil
 }
 
+type SwapPaneReq struct {
+	SessionID    string `json:"sessionId"`
+	PaneID       string `json:"paneId"`
+	TargetPaneID string `json:"targetPaneId"`
+}
+
+// SwapPane exchanges the layout positions of two panes within a session. The
+// pane processes keep running; only their places in the split layout swap.
+func (a *App) SwapPane(req SwapPaneReq) error {
+	port := a.daemonPort()
+	_ = server.EnsureServerRunning(port)
+
+	resp, err := a.postJSON("/api/sessions/swap-pane", req)
+	if err != nil {
+		return fmt.Errorf("failed to swap pane: %w", err)
+	}
+	defer resp.Body.Close()
+	return checkResponse(resp, "failed to swap pane")
+}
+
 func (a *App) CloseSession(sessionID string) error {
 	port := a.daemonPort()
 	_ = server.EnsureServerRunning(port)

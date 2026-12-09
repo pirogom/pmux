@@ -185,9 +185,13 @@ The compiled executable will be located in the `build/bin/` directory.
 
 ## 📖 Usage Guide
 
-### 1. Splitting & Closing Terminals
+### 1. Splitting, Hiding & Closing Terminals
 - Click the **Split Horizontal** or **Split Vertical** buttons on the top workspace action bar to split the currently focused pane.
 - Drag the splitter dividers to adjust pane proportions dynamically.
+- **Hiding Panes**: Press and hold `Ctrl` and click the **➖ (Hide)** button at the top-left corner of a pane to temporarily hide it. The remaining panes expand to fill the whole workspace, while the hidden pane keeps running in the background (its process and output are never touched). The **▣ Hidden** button on the top toolbar shows a badge with the number of hidden panes — open it and press **Show** (or **Show all**) to bring a pane back and restore the split layout exactly as it was. Hiding is a per-client view preference: it does not affect other clients attached to the same session.
+- **Moving Panes**: Two ways to move a pane to another position (pane processes keep running; only their places in the layout are swapped, synced to all clients):
+  - **Drag & drop**: Press and hold `Ctrl`, grab the **⠿ handle** at the top-left corner of a pane and drop it onto another pane — the two panes exchange positions.
+  - **Move menu**: Press and hold `Ctrl` and click the **✥ (Move)** button at the top-left corner of a pane. The menu lists every other visible pane together with its layout position (e.g. `left`, `right`, `right-top`), so you can pick the exact position to move the pane to.
 - **Closing Panes**: Press and hold the `Ctrl` key to reveal the **✖ (Close)** button at the top-right corner of each pane, then click the ✖ button to close that pane.
 
 ### 2. Profile Management

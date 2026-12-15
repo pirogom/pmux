@@ -12,6 +12,9 @@
   --border: #282c34;
   --danger: #e06c75;
   --warning: #e5c07b;
+  --today: #ffb454;
+  --today-bg: rgba(255, 180, 84, 0.12);
+  --today-border: rgba(255, 180, 84, 0.55);
   --radius: 6px;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
   --font-mono: "Cascadia Code", "Fira Code", Consolas, "Courier New", monospace;
@@ -1203,6 +1206,21 @@ body.pane-drag-active .pane-element {
   border-left-color: var(--primary, #528bff);
 }
 
+/* Commits made today: stand out from older history at a glance */
+.git-log-item.is-today {
+  background: var(--today-bg);
+  border-left-color: var(--today);
+  box-shadow: inset 0 0 0 1px var(--today-border);
+}
+
+.git-log-item.is-today:hover {
+  background: rgba(255, 180, 84, 0.2);
+}
+
+.git-log-item.is-today.is-head {
+  border-left-color: var(--today);
+}
+
 .git-log-top {
   display: flex;
   align-items: center;
@@ -1237,6 +1255,42 @@ body.pane-drag-active .pane-element {
 .git-log-meta {
   font-size: 0.7rem;
   color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0;
+}
+
+.git-log-author {
+  color: var(--text-main);
+}
+
+.git-log-item.is-today .git-log-author {
+  color: var(--today);
+  font-weight: 700;
+}
+
+.git-log-date {
+  color: var(--text-muted);
+}
+
+.git-log-item.is-today .git-log-date {
+  color: var(--today);
+  font-weight: 600;
+}
+
+.git-log-today-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--today);
+  color: #1a1a1a;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  vertical-align: middle;
 }
 
 .git-log-footer {
@@ -1371,6 +1425,15 @@ body.pane-drag-active .pane-element {
 
 .git-commit-meta-item {
   white-space: nowrap;
+}
+
+.git-commit-meta-item.is-today {
+  color: var(--today);
+  font-weight: 700;
+}
+
+.git-commit-meta-item.is-today .git-commit-meta-label {
+  color: var(--today);
 }
 
 .git-commit-meta-label {

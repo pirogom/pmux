@@ -498,9 +498,20 @@ async function renderGitBranches(workDir, currentBranch) {
     }
 }
 
+// Commit dates come from the backend as local time "YYYY-MM-DD HH:MM".
+function isTodayCommit(dateStr) {
+    if (!dateStr) return false;
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return dateStr.startsWith(`${y}-${m}-${d}`);
+}
+
 function createGitLogItem(workDir, c) {
     const itemEl = document.createElement('div');
-    itemEl.className = 'git-log-item' + (c.isHead ? ' is-head' : '');
+    const isToday = isTodayCommit(c.date);
+    itemEl.className = 'git-log-item' + (c.isHead ? ' is-head' : '') + (isToday ? ' is-today' : '');
 
     const top = document.createElement('div');
     top.className = 'git-log-top';
@@ -527,7 +538,28 @@ function createGitLogItem(workDir, c) {
 
     const metaEl = document.createElement('div');
     metaEl.className = 'git-log-meta';
-    metaEl.textContent = `${c.author} · ${c.date}`;
+
+    const authorEl = document.createElement('span');
+    authorEl.className = 'git-log-author';
+    authorEl.textContent = c.author;
+    metaEl.appendChild(authorEl);
+
+    const sepEl = document.createElement('span');
+    sepEl.className = 'git-log-meta-sep';
+    sepEl.textContent = ' · ';
+    metaEl.appendChild(sepEl);
+
+    const dateEl = document.createElement('span');
+    dateEl.className = 'git-log-date';
+    dateEl.textContent = c.date;
+    metaEl.appendChild(dateEl);
+
+    if (isToday) {
+        const todayEl = document.createElement('span');
+        todayEl.className = 'git-log-today-badge';
+        todayEl.textContent = 'TODAY';
+        metaEl.appendChild(todayEl);
+    }
     itemEl.appendChild(metaEl);
 
     return itemEl;
@@ -1034,11 +1066,20 @@ function renderCommitMeta(res) {
     metaItems.forEach(([label, value]) => {
         const el = document.createElement('span');
         el.className = 'git-commit-meta-item';
+        if (label === 'Date' && isTodayCommit(value)) {
+            el.classList.add('is-today');
+        }
         const labelEl = document.createElement('span');
         labelEl.className = 'git-commit-meta-label';
         labelEl.textContent = label;
         el.appendChild(labelEl);
         el.appendChild(document.createTextNode(value));
+        if (label === 'Date' && isTodayCommit(value)) {
+            const todayEl = document.createElement('span');
+            todayEl.className = 'git-log-today-badge';
+            todayEl.textContent = 'TODAY';
+            el.appendChild(todayEl);
+        }
         dom.gitCommitMetaEl.appendChild(el);
     });
     if (res.parent) {

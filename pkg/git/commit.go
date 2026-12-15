@@ -74,18 +74,30 @@ func shortHash(hash string) string {
 	return hash
 }
 
-// GitCommitDetail is the metadata plus a textual diff of a single commit.
-type GitCommitDetail struct {
-	Hash      string `json:"hash"`
-	ShortHash string `json:"shortHash"`
-	Author    string `json:"author"`
-	Email     string `json:"email"`
-	Date      string `json:"date"`
-	Subject   string `json:"subject"`
-	Message   string `json:"message"`
-	Parent    string `json:"parent,omitempty"`
+// GitCommitFile is the textual diff of a single file changed by a commit.
+type GitCommitFile struct {
+	Path      string `json:"path"`
+	OldPath   string `json:"oldPath,omitempty"`
+	Status    string `json:"status"` // A(dded), M(odified), D(eleted), R(enamed), C(opied)
+	Binary    bool   `json:"binary,omitempty"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
 	Diff      string `json:"diff"`
-	Error     string `json:"error,omitempty"`
+}
+
+// GitCommitDetail is the metadata plus the per-file textual diffs of a commit.
+type GitCommitDetail struct {
+	Hash      string          `json:"hash"`
+	ShortHash string          `json:"shortHash"`
+	Author    string          `json:"author"`
+	Email     string          `json:"email"`
+	Date      string          `json:"date"`
+	Subject   string          `json:"subject"`
+	Message   string          `json:"message"`
+	Parent    string          `json:"parent,omitempty"`
+	Diff      string          `json:"diff"` // concatenated diff of all files (legacy consumers)
+	Files     []GitCommitFile `json:"files"`
+	Error     string          `json:"error,omitempty"`
 }
 
 // GetCommitDetail returns a commit's metadata and its diff against the first
@@ -133,28 +145,78 @@ func GetCommitDetail(workDir, hash string) GitCommitDetail {
 	}
 
 	var b strings.Builder
+	files := make([]GitCommitFile, 0, len(changes))
 	for _, ch := range changes {
 		fromPath, toPath := "", ""
 		var oldContent, newContent string
-		if !ch.From.TreeEntry.Hash.IsZero() {
+		hasFrom := !ch.From.TreeEntry.Hash.IsZero()
+		hasTo := !ch.To.TreeEntry.Hash.IsZero()
+		if hasFrom {
 			fromPath = ch.From.Name
 			oldContent = blobContents(bundle.repo, ch.From.TreeEntry.Hash)
 		}
-		if !ch.To.TreeEntry.Hash.IsZero() {
+		if hasTo {
 			toPath = ch.To.Name
 			newContent = blobContents(bundle.repo, ch.To.TreeEntry.Hash)
 		}
-		b.WriteString(fmt.Sprintf("diff --git a/%s b/%s\n", fromPath, toPath))
-		if isBinary(oldContent) || isBinary(newContent) {
-			b.WriteString("Binary files differ\n")
-			continue
+		displayPath := toPath
+		if displayPath == "" {
+			displayPath = fromPath
 		}
-		oldContent = strings.ReplaceAll(oldContent, "\r\n", "\n")
-		newContent = strings.ReplaceAll(newContent, "\r\n", "\n")
-		b.WriteString(renderDiff(gogitdiff.Do(oldContent, newContent)))
+		file := GitCommitFile{Path: displayPath}
+		switch {
+		case !hasFrom:
+			file.Status = "A"
+		case !hasTo:
+			file.Status = "D"
+		case fromPath != toPath:
+			file.Status = "R"
+			file.OldPath = fromPath
+		default:
+			file.Status = "M"
+		}
+
+		diffText := ""
+		if isBinary(oldContent) || isBinary(newContent) {
+			file.Binary = true
+			diffText = "Binary files differ\n"
+		} else {
+			oldContent = strings.ReplaceAll(oldContent, "\r\n", "\n")
+			newContent = strings.ReplaceAll(newContent, "\r\n", "\n")
+			diffText = renderDiff(gogitdiff.Do(oldContent, newContent))
+		}
+		file.Diff = diffText
+		file.Additions, file.Deletions = countDiffChanges(diffText)
+		files = append(files, file)
+
+		headerFrom, headerTo := fromPath, toPath
+		if headerFrom == "" {
+			headerFrom = displayPath
+		}
+		if headerTo == "" {
+			headerTo = displayPath
+		}
+		b.WriteString(fmt.Sprintf("diff --git a/%s b/%s\n", headerFrom, headerTo))
+		b.WriteString(diffText)
 	}
+	res.Files = files
 	res.Diff = b.String()
 	return res
+}
+
+// countDiffChanges counts added and removed lines in a rendered diff.
+func countDiffChanges(diff string) (additions, deletions int) {
+	for _, line := range strings.Split(diff, "\n") {
+		switch {
+		case strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "---"):
+			// file headers, not content lines
+		case strings.HasPrefix(line, "+"):
+			additions++
+		case strings.HasPrefix(line, "-"):
+			deletions++
+		}
+	}
+	return additions, deletions
 }
 
 func blobContents(repo *gogit.Repository, h plumbing.Hash) string {

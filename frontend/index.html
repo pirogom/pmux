@@ -304,16 +304,16 @@
             </div>
             <div class="modal-body">
                 <p class="shutdown-warning-text">
-                    This will terminate the pmux server and all session clients.<br>
-                    Type <strong>shutdown</strong> exactly to shut down.
+                    This will <strong>terminate the pmux server and all sessions</strong>.
+                    Every terminal session, pane and running process managed by pmux will be closed completely.
                 </p>
-                <div class="form-group shutdown-input-group">
-                    <input type="text" id="shutdown-confirm-input" placeholder="shutdown" autocomplete="off" spellcheck="false" />
-                </div>
+                <p class="shutdown-warning-text shutdown-warning-sub">
+                    Are you sure you want to shut down? Please confirm to continue.
+                </p>
             </div>
             <div class="modal-footer">
                 <button id="btn-cancel-shutdown" class="btn btn-secondary">Cancel</button>
-                <button id="btn-confirm-shutdown" class="btn btn-danger" disabled>Shutdown</button>
+                <button id="btn-confirm-shutdown" class="btn btn-danger">Shutdown</button>
             </div>
         </div>
     </div>
@@ -424,8 +424,18 @@
                 <h3 id="git-commit-path" class="git-diff-path"></h3>
                 <button id="btn-close-commit" class="icon-btn" title="Close Commit">✖</button>
             </div>
-            <div class="modal-body git-diff-body">
-                <pre id="git-commit-content" class="git-diff-content"></pre>
+            <div class="git-commit-body">
+                <div id="git-commit-meta" class="git-commit-meta"></div>
+                <div class="git-commit-layout">
+                    <div id="git-commit-files" class="git-commit-files"></div>
+                    <div class="git-commit-diff-pane">
+                        <pre id="git-commit-content" class="git-diff-content git-commit-diff"></pre>
+                        <div id="git-commit-loading" class="git-commit-loading hidden">
+                            <div class="git-commit-spinner"></div>
+                            <div id="git-commit-loading-text" class="git-commit-loading-text">Loading commit changes…</div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>

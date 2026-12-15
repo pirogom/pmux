@@ -192,6 +192,62 @@ func TestStageAll(t *testing.T) {
 	}
 }
 
+func TestGetCommitDetail_Files(t *testing.T) {
+	dir := newTestRepo(t)
+	repo, err := gogit.PlainOpen(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("hello world\nadded line\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "delete_me.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("brand new\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := wt.AddWithOptions(&gogit.AddOptions{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	sig := &object.Signature{Name: "Test User", Email: "test@example.com"}
+	hash, err := wt.Commit("multi file change", &gogit.CommitOptions{Author: sig})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res := GetCommitDetail(dir, hash.String())
+	if res.Error != "" {
+		t.Fatalf("GetCommitDetail error: %s", res.Error)
+	}
+	if res.Subject != "multi file change" {
+		t.Fatalf("unexpected subject %q", res.Subject)
+	}
+	if len(res.Files) != 3 {
+		t.Fatalf("expected 3 files, got %d: %+v", len(res.Files), res.Files)
+	}
+	byPath := map[string]GitCommitFile{}
+	for _, f := range res.Files {
+		byPath[f.Path] = f
+	}
+	if f := byPath["hello.txt"]; f.Status != "M" || f.Additions != 1 || f.Deletions != 0 || !contains(f.Diff, "+added line") {
+		t.Fatalf("unexpected hello.txt entry: %+v", f)
+	}
+	if f := byPath["delete_me.txt"]; f.Status != "D" || f.Deletions != 1 || !contains(f.Diff, "-bye") {
+		t.Fatalf("unexpected delete_me.txt entry: %+v", f)
+	}
+	if f := byPath["new.txt"]; f.Status != "A" || f.Additions != 1 || !contains(f.Diff, "+brand new") {
+		t.Fatalf("unexpected new.txt entry: %+v", f)
+	}
+	if !contains(res.Diff, "diff --git a/hello.txt b/hello.txt") || !contains(res.Diff, "diff --git a/new.txt b/new.txt") {
+		t.Fatalf("legacy combined diff missing entries: %q", res.Diff)
+	}
+}
+
 func TestGetDiff(t *testing.T) {
 	dir := newTestRepo(t)
 	if err := os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("hello world v3\n"), 0644); err != nil {

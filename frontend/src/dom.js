@@ -26,6 +26,10 @@ export const dom = {
     gitCommitViewEl: document.getElementById('git-commit-view'),
     gitCommitContentEl: document.getElementById('git-commit-content'),
     gitCommitPathEl: document.getElementById('git-commit-path'),
+    gitCommitMetaEl: document.getElementById('git-commit-meta'),
+    gitCommitFilesEl: document.getElementById('git-commit-files'),
+    gitCommitLoadingEl: document.getElementById('git-commit-loading'),
+    gitCommitLoadingTextEl: document.getElementById('git-commit-loading-text'),
     gitBranchSelectEl: document.getElementById('git-branch-select'),
 
     todoModalEl: document.getElementById('todo-modal'),
@@ -51,7 +55,6 @@ export const dom = {
     btnConfirmCancel: document.getElementById('btn-confirm-cancel'),
 
     shutdownModalEl: document.getElementById('shutdown-modal'),
-    shutdownConfirmInput: document.getElementById('shutdown-confirm-input'),
     btnConfirmShutdown: document.getElementById('btn-confirm-shutdown'),
     btnCancelShutdown: document.getElementById('btn-cancel-shutdown'),
     btnCloseShutdownModal: document.getElementById('btn-close-shutdown-modal'),

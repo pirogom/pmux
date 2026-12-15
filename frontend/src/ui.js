@@ -90,27 +90,24 @@ export function showConfirm(title, message) {
 export function openShutdownModal() {
     if (!dom.shutdownModalEl) return;
     dom.shutdownModalEl.classList.remove('hidden');
-    if (dom.shutdownConfirmInput) {
-        dom.shutdownConfirmInput.value = '';
-        setTimeout(() => dom.shutdownConfirmInput.focus(), 50);
-    }
-    if (dom.btnConfirmShutdown) {
-        dom.btnConfirmShutdown.disabled = true;
+    // Default focus to Cancel so an accidental Enter cannot shut down.
+    if (dom.btnCancelShutdown) {
+        setTimeout(() => dom.btnCancelShutdown.focus(), 50);
     }
 }
 
 export function closeShutdownModal() {
     if (!dom.shutdownModalEl) return;
     dom.shutdownModalEl.classList.add('hidden');
-    if (dom.shutdownConfirmInput) {
-        dom.shutdownConfirmInput.value = '';
-    }
 }
 
 export async function executeShutdown() {
-    if (dom.shutdownConfirmInput && dom.shutdownConfirmInput.value.trim() !== 'shutdown') {
-        return;
-    }
+    // Second confirmation: make sure the user knows all sessions will end.
+    const confirmed = await showConfirm(
+        'Confirm Shutdown',
+        'All sessions and running processes managed by pmux will be terminated completely. Continue?'
+    );
+    if (!confirmed) return;
     closeShutdownModal();
     showToast('Shutting down pmux server and clients...', 'info');
     try {
@@ -129,23 +126,6 @@ export function initUiEvents() {
     addClick('btn-cancel-shutdown', closeShutdownModal);
     addClick('btn-close-shutdown-modal', closeShutdownModal);
 
-    if (dom.shutdownConfirmInput) {
-        dom.shutdownConfirmInput.addEventListener('input', (e) => {
-            if (dom.btnConfirmShutdown) {
-                dom.btnConfirmShutdown.disabled = (e.target.value.trim() !== 'shutdown');
-            }
-        });
-        dom.shutdownConfirmInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && dom.shutdownConfirmInput.value.trim() === 'shutdown') {
-                e.preventDefault();
-                executeShutdown();
-            } else if (e.key === 'Escape') {
-                e.preventDefault();
-                closeShutdownModal();
-            }
-        });
-    }
-
     if (dom.btnConfirmShutdown) {
         dom.btnConfirmShutdown.addEventListener('click', executeShutdown);
     }
@@ -157,4 +137,11 @@ export function initUiEvents() {
             }
         });
     }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || !dom.shutdownModalEl) return;
+        if (!dom.shutdownModalEl.classList.contains('hidden')) {
+            closeShutdownModal();
+        }
+    });
 }

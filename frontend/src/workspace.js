@@ -9,7 +9,7 @@ import { showToast, showConfirm, fallbackCopyTextToClipboard } from './ui.js';
 import { reflowAllPanes, applyViewportClip, sendViewportResize, measureViewport } from './viewport.js';
 import { openSSHManager } from './ssh.js';
 import { closeTodoModal } from './todo.js';
-import { updateGitStatus, openWorkFolder } from './git.js';
+import { forceGitStatusRefresh, openWorkFolder } from './git.js';
 
 // --- Session Management ---
 
@@ -287,6 +287,7 @@ export function showEmptyState() {
     if (dom.emptyStateEl) dom.emptyStateEl.style.display = 'flex';
     updateHiddenPanesToolbar();
     renderSessionList();
+    forceGitStatusRefresh();
 }
 
 export async function attachToSession(sessionId) {
@@ -334,6 +335,10 @@ export async function attachToSession(sessionId) {
     }
     if (focusPaneId && state.activePanesMap.has(focusPaneId)) {
         setActivePane(focusPaneId, false);
+    } else {
+        // No focusable pane (e.g. all panes hidden): still refresh git status
+        // for the newly attached session.
+        forceGitStatusRefresh();
     }
     
     // Coordinated reflow pass to calculate layout and synchronize ConPTY geometry
@@ -1587,7 +1592,7 @@ export function setActivePane(paneId, notifyServer = true) {
         const p = state.activePanesMap.get(paneId);
         p.term.focus();
     }
-    updateGitStatus();
+    forceGitStatusRefresh();
 
     if (notifyServer && state.activeSession) {
         apiPost('/api/sessions/active-pane', { sessionId: state.activeSession.id, paneId }).catch(() => {});

@@ -121,12 +121,31 @@ let diffRequestSeq = 0;
 
 // Guards against overlapping polls when a repository is slow to inspect.
 let gitStatusInFlight = false;
+let gitStatusForce = false;
+let gitStatusQueued = false;
+
+// forceGitStatusRefresh forces the next status update to re-render even when
+// the repository state looks unchanged (used after switching session/pane or
+// opening the Git panel, where the previous work dir's data must be replaced).
+export function forceGitStatusRefresh() {
+    lastGitSignature = '';
+    lastBranchListKey = '';
+    gitStatusForce = true;
+    updateGitStatus();
+}
 // Last rendered status signature, used to skip redundant DOM rebuilds.
 let lastGitSignature = '';
 let lastBranchListKey = '';
 
 export async function updateGitStatus() {
-    if (!dom.gitPanelEl || gitStatusInFlight || document.hidden) return;
+    if (!dom.gitPanelEl || document.hidden) return;
+    // A forced refresh (e.g. session/pane switch, panel open, refresh button)
+    // must never be dropped just because a previous poll is still running for
+    // another work dir. Queue it so it runs as soon as the in-flight call ends.
+    if (gitStatusInFlight) {
+        if (gitStatusForce) gitStatusQueued = true;
+        return;
+    }
     const workDir = getActiveWorkDir();
     if (!workDir) {
         updateGitButtonBadge(0);
@@ -137,19 +156,33 @@ export async function updateGitStatus() {
     }
 
     let res = null;
+    let failed = false;
     gitStatusInFlight = true;
     try {
         res = await callGitStatus(workDir);
     } catch (e) {
         console.error('git status failed:', e);
+        failed = true;
         updateGitButtonBadge(0);
-        return;
     } finally {
         gitStatusInFlight = false;
+        const rerun = gitStatusQueued;
+        gitStatusQueued = false;
+        gitStatusForce = false;
+        if (rerun) updateGitStatus();
+    }
+    if (failed) return;
+
+    // The active pane/session changed while the request was in flight; the
+    // queued update will render the new repository, so drop this stale result.
+    if (workDir !== getActiveWorkDir()) {
+        updateGitStatus();
+        return;
     }
 
     if (!res || !res.isGitRepo) {
         updateGitButtonBadge(0);
+        lastGitSignature = '';
         if (!dom.gitPanelEl.classList.contains('hidden')) {
             renderGitEmpty('No git repository detected in active pane.');
         }
@@ -162,7 +195,9 @@ export async function updateGitStatus() {
 
     if (dom.gitPanelEl.classList.contains('hidden')) return;
 
-    const signature = (res.branch || '') + '|' + (res.headHash || '') + '|' + changes
+    // Prefix the signature with the work dir so switching to another repo that
+    // happens to have an identical status still re-renders the panel.
+    const signature = workDir + '|' + (res.branch || '') + '|' + (res.headHash || '') + '|' + changes
         .map(ch => `${ch.path}:${ch.status}:${ch.staged ? 1 : 0}:${ch.unstaged ? 1 : 0}`)
         .join(',');
     if (signature === lastGitSignature) {
@@ -171,6 +206,7 @@ export async function updateGitStatus() {
         return;
     }
     lastGitSignature = signature;
+    gitStatusForce = false;
 
     dom.gitBranchBadgeEl.textContent = res.branch || 'main';
     dom.gitBranchBadgeEl.title = res.root || '';
@@ -890,36 +926,247 @@ async function showDiff(workDir, path) {
     updateDiffMinimapViewport();
 }
 
+// Guards against a slow commit response overwriting a newer selection / close.
+let commitRequestSeq = 0;
+let commitDetail = null;
+let commitSelectedPath = null;
+
+function setCommitLoading(visible, text = 'Loading commit changes…') {
+    if (!dom.gitCommitLoadingEl) return;
+    if (dom.gitCommitLoadingTextEl) dom.gitCommitLoadingTextEl.textContent = text;
+    dom.gitCommitLoadingEl.classList.toggle('hidden', !visible);
+}
+
+function commitStatusClass(status) {
+    switch (status) {
+        case 'A': return 'is-added';
+        case 'D': return 'is-deleted';
+        case 'R': return 'is-renamed';
+        default: return 'is-modified';
+    }
+}
+
+function renderCommitFileList(files) {
+    if (!dom.gitCommitFilesEl) return;
+    dom.gitCommitFilesEl.innerHTML = '';
+    files.forEach((file, idx) => {
+        const itemEl = document.createElement('button');
+        itemEl.type = 'button';
+        itemEl.className = 'git-commit-file' + (file.path === commitSelectedPath ? ' active' : '');
+        itemEl.dataset.path = file.path;
+        itemEl.title = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path;
+
+        const tag = document.createElement('span');
+        tag.className = `status-tag commit-file-status ${commitStatusClass(file.status)}`;
+        tag.textContent = file.status || 'M';
+        itemEl.appendChild(tag);
+
+        const nameWrap = document.createElement('span');
+        nameWrap.className = 'git-commit-file-name';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'git-commit-file-base';
+        const lastSlash = file.path.lastIndexOf('/');
+        nameEl.textContent = lastSlash !== -1 ? file.path.substring(lastSlash + 1) : file.path;
+        nameWrap.appendChild(nameEl);
+        const dirEl = document.createElement('span');
+        dirEl.className = 'git-commit-file-dir';
+        dirEl.textContent = file.oldPath
+            ? `${file.oldPath} → ${lastSlash !== -1 ? file.path.substring(0, lastSlash) : ''}`
+            : (lastSlash !== -1 ? file.path.substring(0, lastSlash) : '');
+        nameWrap.appendChild(dirEl);
+        itemEl.appendChild(nameWrap);
+
+        const statsEl = document.createElement('span');
+        statsEl.className = 'git-commit-file-stats';
+        if (file.binary) {
+            statsEl.textContent = 'bin';
+        } else {
+            if (file.additions > 0) {
+                const addEl = document.createElement('span');
+                addEl.className = 'stat-add';
+                addEl.textContent = `+${file.additions}`;
+                statsEl.appendChild(addEl);
+            }
+            if (file.deletions > 0) {
+                const delEl = document.createElement('span');
+                delEl.className = 'stat-del';
+                delEl.textContent = `-${file.deletions}`;
+                statsEl.appendChild(delEl);
+            }
+            if (file.additions === 0 && file.deletions === 0) statsEl.textContent = '0';
+        }
+        itemEl.appendChild(statsEl);
+
+        itemEl.addEventListener('click', () => selectCommitFile(file.path));
+        dom.gitCommitFilesEl.appendChild(itemEl);
+    });
+}
+
+function selectCommitFile(path) {
+    if (!commitDetail || !dom.gitCommitContentEl) return;
+    const file = (commitDetail.files || []).find(f => f.path === path);
+    if (!file) return;
+    commitSelectedPath = path;
+    if (dom.gitCommitFilesEl) {
+        dom.gitCommitFilesEl.querySelectorAll('.git-commit-file').forEach(el => {
+            el.classList.toggle('active', el.dataset.path === path);
+        });
+    }
+    if (dom.gitCommitContentEl.dataset.renderedFor === `${commitDetail.hash}:${path}`) {
+        dom.gitCommitContentEl.scrollTop = 0;
+        return;
+    }
+    let text = file.diff || '';
+    if (file.binary && !text) text = 'Binary files differ\n';
+    if (!text) text = '(no textual diff)\n';
+    renderGitDiff(dom.gitCommitContentEl, text);
+    dom.gitCommitContentEl.dataset.renderedFor = `${commitDetail.hash}:${path}`;
+    dom.gitCommitContentEl.scrollTop = 0;
+}
+
+function renderCommitMeta(res) {
+    if (!dom.gitCommitMetaEl) return;
+    dom.gitCommitMetaEl.innerHTML = '';
+    const metaItems = [
+        ['Author', `${res.author} <${res.email}>`],
+        ['Date', res.date || ''],
+    ];
+    metaItems.forEach(([label, value]) => {
+        const el = document.createElement('span');
+        el.className = 'git-commit-meta-item';
+        const labelEl = document.createElement('span');
+        labelEl.className = 'git-commit-meta-label';
+        labelEl.textContent = label;
+        el.appendChild(labelEl);
+        el.appendChild(document.createTextNode(value));
+        dom.gitCommitMetaEl.appendChild(el);
+    });
+    if (res.parent) {
+        const el = document.createElement('span');
+        el.className = 'git-commit-meta-item';
+        const labelEl = document.createElement('span');
+        labelEl.className = 'git-commit-meta-label';
+        labelEl.textContent = 'Parent';
+        el.appendChild(labelEl);
+        el.appendChild(document.createTextNode(res.parent.slice(0, 7)));
+        dom.gitCommitMetaEl.appendChild(el);
+    }
+    const msgEl = document.createElement('pre');
+    msgEl.className = 'git-commit-message';
+    msgEl.textContent = res.message || '';
+    dom.gitCommitMetaEl.appendChild(msgEl);
+}
+
 async function showCommitDetail(workDir, hash) {
     if (!dom.gitCommitViewEl || !dom.gitCommitContentEl || !dom.gitCommitPathEl) return;
+    const seq = ++commitRequestSeq;
     selectedCommitHash = hash;
     selectedDiffPath = null;
-    const res = await callGitShow(workDir, hash);
+    commitDetail = null;
+    commitSelectedPath = null;
+
+    dom.gitCommitPathEl.textContent = `commit ${hash.slice(0, 7)}`;
+    if (dom.gitCommitMetaEl) dom.gitCommitMetaEl.innerHTML = '';
+    if (dom.gitCommitFilesEl) dom.gitCommitFilesEl.innerHTML = '';
+    dom.gitCommitContentEl.textContent = '';
+    dom.gitCommitContentEl.dataset.renderedFor = '';
+    // Show the modal immediately with a loading overlay: large commits can
+    // take a while to read and diff on the backend.
+    dom.gitCommitViewEl.classList.remove('hidden');
+    setCommitLoading(true, 'Loading commit changes…');
+
+    let res;
+    try {
+        res = await callGitShow(workDir, hash);
+    } catch (e) {
+        if (seq !== commitRequestSeq) return;
+        setCommitLoading(false);
+        dom.gitCommitContentEl.textContent = `Error: ${e.message || e}`;
+        return;
+    }
+    if (seq !== commitRequestSeq) return;
+    setCommitLoading(false);
+
     if (res.error) {
         dom.gitCommitPathEl.textContent = hash;
         dom.gitCommitContentEl.textContent = `Error: ${res.error}`;
-    } else {
-        dom.gitCommitPathEl.textContent = `commit ${res.shortHash || hash}`;
-        const message = (res.message || '').replace(/\n/g, '\n    ');
-        const header =
-            `commit ${res.hash}\n` +
-            `Author: ${res.author} <${res.email}>\n` +
-            `Date:   ${res.date}\n` +
-            `\n    ${message}\n`;
-        renderGitDiff(dom.gitCommitContentEl, header + (res.diff || '(no diff)'));
+        return;
     }
-    dom.gitCommitViewEl.classList.remove('hidden');
-    dom.gitCommitContentEl.scrollTop = 0;
+
+    dom.gitCommitPathEl.textContent = `commit ${res.shortHash || hash}`;
+    renderCommitMeta(res);
+
+    let files = Array.isArray(res.files) ? res.files : null;
+    if (!files) {
+        // Fallback for older backends that only return a combined diff string.
+        const split = splitCombinedDiff(res.diff || '');
+        files = split.length > 0 ? split : [{ path: '(all changes)', status: 'M', diff: res.diff || '' }];
+    }
+    commitDetail = { ...res, files };
+    renderCommitFileList(files);
+
+    if (files.length === 0) {
+        dom.gitCommitContentEl.textContent = '(no diff)';
+        return;
+    }
+    selectCommitFile(files[0].path);
+}
+
+// splitCombinedDiff splits a concatenated "diff --git a/... b/..." string into
+// per-file entries (used only when the backend does not return `files`).
+function splitCombinedDiff(diff) {
+    if (!diff) return [];
+    const out = [];
+    const parts = diff.split(/^diff --git /m);
+    parts.forEach(part => {
+        if (!part.trim()) return;
+        const firstLineEnd = part.indexOf('\n');
+        const header = firstLineEnd === -1 ? part : part.slice(0, firstLineEnd);
+        const body = firstLineEnd === -1 ? '' : part.slice(firstLineEnd + 1);
+        const m = /^a\/(.*?) b\/(.*)$/.exec(header);
+        const path = m ? m[2] : header.trim();
+        const [additions, deletions] = countDiffLines(body);
+        out.push({
+            path,
+            oldPath: m && m[1] !== m[2] ? m[1] : '',
+            status: m && m[1] !== m[2] ? 'R' : 'M',
+            binary: /^Binary files differ/m.test(body),
+            additions,
+            deletions,
+            diff: body,
+        });
+    });
+    return out;
+}
+
+function countDiffLines(diff) {
+    let additions = 0;
+    let deletions = 0;
+    for (const line of diff.split('\n')) {
+        if (line.startsWith('+++') || line.startsWith('---')) continue;
+        if (line.startsWith('+')) additions++;
+        else if (line.startsWith('-')) deletions++;
+    }
+    return [additions, deletions];
 }
 
 export function closeDiffView() {
     diffRequestSeq++;
+    commitRequestSeq++;
     selectedDiffPath = null;
     selectedCommitHash = null;
+    commitDetail = null;
+    commitSelectedPath = null;
     if (dom.gitDiffViewEl) dom.gitDiffViewEl.classList.add('hidden');
     if (dom.gitDiffContentEl) dom.gitDiffContentEl.textContent = '';
     if (dom.gitCommitViewEl) dom.gitCommitViewEl.classList.add('hidden');
-    if (dom.gitCommitContentEl) dom.gitCommitContentEl.textContent = '';
+    if (dom.gitCommitContentEl) {
+        dom.gitCommitContentEl.textContent = '';
+        dom.gitCommitContentEl.dataset.renderedFor = '';
+    }
+    if (dom.gitCommitMetaEl) dom.gitCommitMetaEl.innerHTML = '';
+    if (dom.gitCommitFilesEl) dom.gitCommitFilesEl.innerHTML = '';
+    setCommitLoading(false);
     clearDiffMinimap();
 }
 
@@ -941,7 +1188,7 @@ export function initGitEvents() {
     addClick('btn-toggle-git', () => {
         dom.gitPanelEl.classList.toggle('hidden');
         if (!dom.gitPanelEl.classList.contains('hidden')) {
-            updateGitStatus();
+            forceGitStatusRefresh();
         }
     });
 
@@ -951,9 +1198,7 @@ export function initGitEvents() {
 
     addClick('btn-git-refresh', () => {
         gitLogForceReload = true;
-        lastGitSignature = '';
-        lastBranchListKey = '';
-        updateGitStatus();
+        forceGitStatusRefresh();
     });
 
     // Catch up immediately when the window becomes visible again (polling is
@@ -992,6 +1237,9 @@ export function initGitEvents() {
     [dom.gitDiffContentEl, dom.gitCommitContentEl].forEach(el => {
         if (el) el.addEventListener('copy', handleGitDiffCopy);
     });
+    // Focus the diff area when a commit opens so keyboard scrolling works
+    // without clicking into it first.
+    dom.gitCommitContentEl?.setAttribute('tabindex', '0');
     if (dom.gitDiffMinimapEl) {
         dom.gitDiffMinimapEl.addEventListener('click', (e) => {
             if (!dom.gitDiffContentEl) return;

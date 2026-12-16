@@ -12,6 +12,7 @@ export const dom = {
     hiddenBtnBadgeEl: document.getElementById('hidden-btn-badge'),
 
     gitPanelEl: document.getElementById('git-panel'),
+    gitPanelLoadingEl: document.getElementById('git-panel-loading'),
     gitBranchBadgeEl: document.getElementById('git-branch-badge'),
     gitChangesContainerEl: document.getElementById('git-changes-container'),
     gitChangesCountEl: document.getElementById('git-changes-count'),

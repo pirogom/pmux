@@ -124,13 +124,64 @@ let gitStatusInFlight = false;
 let gitStatusForce = false;
 let gitStatusQueued = false;
 
+// Last work dir whose repository data is currently shown in the Git panel.
+// Empty when nothing is rendered (e.g. right after a session/pane switch).
+let gitRenderedWorkDir = '';
+
+// Guards against a slow branch list response for a previous repo overwriting
+// the dropdown of the repo the user just switched to.
+let branchRequestSeq = 0;
+
+function setGitPanelLoading(visible) {
+    if (dom.gitPanelLoadingEl) dom.gitPanelLoadingEl.classList.toggle('hidden', !visible);
+}
+
+// resetGitView clears every piece of repository data shown in the Git panel
+// (branch badge, changes, history, branch dropdown, op output and diff/commit
+// viewers). Used when the active session/pane changes so the previous repo's
+// data is never shown for the newly active one.
+function resetGitView() {
+    lastGitSignature = '';
+    lastBranchListKey = '';
+    branchRequestSeq++;
+    clearGitLogState();
+    closeDiffView();
+    selectedDiffPath = null;
+    if (dom.gitBranchBadgeEl) {
+        dom.gitBranchBadgeEl.textContent = 'Loading…';
+        dom.gitBranchBadgeEl.title = '';
+    }
+    if (dom.gitChangesContainerEl) dom.gitChangesContainerEl.innerHTML = '';
+    if (dom.gitLogContainerEl) dom.gitLogContainerEl.innerHTML = '';
+    if (dom.gitStagedCountEl) dom.gitStagedCountEl.textContent = '';
+    if (dom.gitChangesCountEl) dom.gitChangesCountEl.textContent = '';
+    if (dom.gitBranchSelectEl) dom.gitBranchSelectEl.innerHTML = '';
+    if (dom.gitOpOutputEl) {
+        dom.gitOpOutputEl.textContent = '';
+        dom.gitOpOutputEl.classList.add('hidden');
+    }
+    gitRenderedWorkDir = '';
+}
+
 // forceGitStatusRefresh forces the next status update to re-render even when
 // the repository state looks unchanged (used after switching session/pane or
 // opening the Git panel, where the previous work dir's data must be replaced).
+// When the active work dir differs from the one currently rendered, the panel
+// is cleared immediately and a loading overlay is shown until fresh data for
+// the new repo arrives.
 export function forceGitStatusRefresh() {
     lastGitSignature = '';
     lastBranchListKey = '';
     gitStatusForce = true;
+    const workDir = getActiveWorkDir();
+    const panelVisible = dom.gitPanelEl && !dom.gitPanelEl.classList.contains('hidden');
+    if (workDir && workDir !== gitRenderedWorkDir) {
+        resetGitView();
+        if (panelVisible) setGitPanelLoading(true);
+    } else if (!workDir) {
+        resetGitView();
+        if (panelVisible) setGitPanelLoading(false);
+    }
     updateGitStatus();
 }
 // Last rendered status signature, used to skip redundant DOM rebuilds.
@@ -149,6 +200,7 @@ export async function updateGitStatus() {
     const workDir = getActiveWorkDir();
     if (!workDir) {
         updateGitButtonBadge(0);
+        setGitPanelLoading(false);
         if (!dom.gitPanelEl.classList.contains('hidden')) {
             renderGitEmpty('No active pane.');
         }
@@ -171,18 +223,29 @@ export async function updateGitStatus() {
         gitStatusForce = false;
         if (rerun) updateGitStatus();
     }
-    if (failed) return;
 
     // The active pane/session changed while the request was in flight; the
     // queued update will render the new repository, so drop this stale result.
     if (workDir !== getActiveWorkDir()) {
-        updateGitStatus();
+        if (!gitStatusQueued) updateGitStatus();
+        return;
+    }
+
+    setGitPanelLoading(false);
+
+    if (failed) {
+        // Never leave the previous repo's data behind when the new repo
+        // cannot be inspected.
+        if (gitRenderedWorkDir !== workDir) {
+            resetGitView();
+            renderGitEmpty('Failed to load git status.');
+        }
         return;
     }
 
     if (!res || !res.isGitRepo) {
         updateGitButtonBadge(0);
-        lastGitSignature = '';
+        if (gitRenderedWorkDir !== workDir) resetGitView();
         if (!dom.gitPanelEl.classList.contains('hidden')) {
             renderGitEmpty('No git repository detected in active pane.');
         }
@@ -193,20 +256,24 @@ export async function updateGitStatus() {
     const changeCount = changes.length;
     updateGitButtonBadge(changeCount);
 
-    if (dom.gitPanelEl.classList.contains('hidden')) return;
+    if (dom.gitPanelEl.classList.contains('hidden')) {
+        gitRenderedWorkDir = workDir;
+        return;
+    }
 
     // Prefix the signature with the work dir so switching to another repo that
     // happens to have an identical status still re-renders the panel.
     const signature = workDir + '|' + (res.branch || '') + '|' + (res.headHash || '') + '|' + changes
         .map(ch => `${ch.path}:${ch.status}:${ch.staged ? 1 : 0}:${ch.unstaged ? 1 : 0}`)
         .join(',');
-    if (signature === lastGitSignature) {
+    if (signature === lastGitSignature && gitRenderedWorkDir === workDir) {
         // Nothing changed since the last render: avoid rebuilding the DOM
         // every poll tick.
         return;
     }
     lastGitSignature = signature;
     gitStatusForce = false;
+    gitRenderedWorkDir = workDir;
 
     dom.gitBranchBadgeEl.textContent = res.branch || 'main';
     dom.gitBranchBadgeEl.title = res.root || '';
@@ -240,8 +307,14 @@ function renderGitEmpty(msg) {
     if (dom.gitLogContainerEl) dom.gitLogContainerEl.innerHTML = '';
     if (dom.gitStagedCountEl) dom.gitStagedCountEl.textContent = '';
     if (dom.gitChangesCountEl) dom.gitChangesCountEl.textContent = '';
+    if (dom.gitBranchSelectEl) dom.gitBranchSelectEl.innerHTML = '';
+    if (dom.gitOpOutputEl) {
+        dom.gitOpOutputEl.textContent = '';
+        dom.gitOpOutputEl.classList.add('hidden');
+    }
     lastGitSignature = '';
     lastBranchListKey = '';
+    branchRequestSeq++;
     clearGitLogState();
 }
 
@@ -472,12 +545,16 @@ async function renderGitBranches(workDir, currentBranch) {
     const key = `${workDir}|${currentBranch || ''}`;
     if (key === lastBranchListKey && dom.gitBranchSelectEl.options.length > 0) return;
 
+    const seq = ++branchRequestSeq;
     let branches = [];
     try {
         branches = await callGitBranches(workDir);
     } catch (e) {
         return;
     }
+    // Drop stale results (repo switched or view reset while in flight).
+    if (seq !== branchRequestSeq) return;
+    if (workDir !== getActiveWorkDir()) return;
     if (!Array.isArray(branches)) return;
     lastBranchListKey = key;
 
@@ -1235,6 +1312,7 @@ export function initGitEvents() {
 
     addClick('btn-close-git', () => {
         dom.gitPanelEl.classList.add('hidden');
+        setGitPanelLoading(false);
     });
 
     addClick('btn-git-refresh', () => {

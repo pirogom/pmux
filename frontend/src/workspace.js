@@ -1583,6 +1583,7 @@ async function closePane(sessionId, paneId) {
 }
 
 export function setActivePane(paneId, notifyServer = true) {
+    const prevPaneId = state.activePaneId;
     state.activePaneId = paneId;
     document.querySelectorAll('.pane-element').forEach(el => el.classList.remove('active'));
     const box = document.getElementById(`pane-box-${paneId}`);
@@ -1592,7 +1593,12 @@ export function setActivePane(paneId, notifyServer = true) {
         const p = state.activePanesMap.get(paneId);
         p.term.focus();
     }
-    forceGitStatusRefresh();
+    // Re-selecting the same pane (e.g. when re-attaching to the active
+    // session after a layout change) must not clear the Git panel; the git
+    // module itself detects when the work dir actually changed.
+    if (prevPaneId !== paneId) {
+        forceGitStatusRefresh();
+    }
 
     if (notifyServer && state.activeSession) {
         apiPost('/api/sessions/active-pane', { sessionId: state.activeSession.id, paneId }).catch(() => {});

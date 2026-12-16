@@ -994,6 +994,25 @@ body.pane-drag-active .pane-element {
   display: none;
 }
 
+/* Loading overlay shown while the panel switches to another session/pane */
+.git-panel-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(20, 22, 26, 0.92);
+  color: var(--text-bright);
+  font-size: 0.8rem;
+}
+
+.git-panel-loading.hidden {
+  display: none;
+}
+
 /* Left Resizer Handle */
 .git-panel-resizer {
   position: absolute;

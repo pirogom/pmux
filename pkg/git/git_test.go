@@ -834,3 +834,99 @@ func TestStage_FileModeIgnored_PreservesExecutableMode(t *testing.T) {
 		}
 	}
 }
+
+func TestGetStatus_SameSizeSameMtimeChangeDetected(t *testing.T) {
+	dir := newTestRepo(t)
+
+	// Overwrite hello.txt with content of the same length and restore the
+	// exact mtime so only the content differs. The index's recorded mtime
+	// equals the file's mtime, so the racy-git rule forces a content hash.
+	path := filepath.Join(dir, "hello.txt")
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("HELLO WORLD\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, fi.ModTime(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+
+	res := GetStatus(dir)
+	if len(res.Changes) != 1 || res.Changes[0].Path != "hello.txt" || res.Changes[0].Status != "M" {
+		t.Fatalf("expected same-size/same-mtime content change to be detected, got %+v", res.Changes)
+	}
+}
+
+func TestGetStatus_RmCachedFileOnDiskIsUntracked(t *testing.T) {
+	dir := newTestRepo(t)
+
+	// Simulate `git rm --cached hello.txt`: remove the index entry but keep
+	// the file on disk.
+	repo, err := gogit.PlainOpen(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx, err := repo.Storer.Index()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := idx.Remove("hello.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Storer.SetIndex(idx); err != nil {
+		t.Fatal(err)
+	}
+
+	res := GetStatus(dir)
+	var found *GitChange
+	for i := range res.Changes {
+		if res.Changes[i].Path == "hello.txt" {
+			found = &res.Changes[i]
+		}
+	}
+	if found == nil || found.Status != "??" {
+		t.Fatalf("expected hello.txt to be reported as untracked, got %+v", res.Changes)
+	}
+}
+
+func TestGetStatus_NestedGitignoreAndIgnoredDirs(t *testing.T) {
+	dir := newTestRepo(t)
+
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*.log\nbuild/\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", ".gitignore"), []byte("*.tmp\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "x.tmp"), []byte("tmp\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "debug.log"), []byte("log\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "build"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "build", "out.bin"), []byte("bin\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "untracked.txt"), []byte("new\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	res := GetStatus(dir)
+	byPath := map[string]GitChange{}
+	for _, c := range res.Changes {
+		byPath[c.Path] = c
+	}
+	if c, ok := byPath["sub/untracked.txt"]; !ok || c.Status != "??" {
+		t.Fatalf("expected sub/untracked.txt untracked, got %+v", res.Changes)
+	}
+	for _, ignored := range []string{"debug.log", "sub/x.tmp", "build/out.bin"} {
+		if _, ok := byPath[ignored]; ok {
+			t.Fatalf("ignored file %s should not be reported: %+v", ignored, res.Changes)
+		}
+	}
+}

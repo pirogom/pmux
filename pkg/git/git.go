@@ -181,32 +181,3 @@ func isFileModeIgnored(repo *gogit.Repository) bool {
 	}
 	return runtime.GOOS == "windows"
 }
-
-// isSameContent checks if the file on disk matches the given blob hash. The
-// hash is computed after the autocrlf clean filter (CRLF -> LF), so files that
-// only differ in line endings are not reported as modified.
-func isSameContent(bundle *repoBundle, path string, targetHash plumbing.Hash) bool {
-	_, h, ok := worktreeBlobData(bundle, path)
-	return ok && h == targetHash
-}
-
-// headFileHash looks up the blob hash for the given path in the HEAD commit tree.
-func headFileHash(b *repoBundle, path string) (plumbing.Hash, bool) {
-	head, err := b.repo.Head()
-	if err != nil {
-		return plumbing.ZeroHash, false
-	}
-	commit, err := b.repo.CommitObject(head.Hash())
-	if err != nil {
-		return plumbing.ZeroHash, false
-	}
-	tree, err := commit.Tree()
-	if err != nil {
-		return plumbing.ZeroHash, false
-	}
-	f, err := tree.File(path)
-	if err != nil {
-		return plumbing.ZeroHash, false
-	}
-	return f.Hash, true
-}

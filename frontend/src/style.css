@@ -1695,6 +1695,20 @@ body.pane-drag-active .pane-element {
   outline-offset: -1px;
 }
 
+.git-diff-line.git-diff-flash {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: -2px;
+}
+
+/* The commit viewer's minimap sits inside the diff pane next to the content. */
+#git-commit-view .git-commit-diff-pane .git-diff-minimap {
+  margin: 0 4px 0 0;
+  border-radius: 0;
+  border-top: none;
+  border-bottom: none;
+  border-right: none;
+}
+
 /* Diff syntax highlight */
 .git-diff-line {
   display: block;

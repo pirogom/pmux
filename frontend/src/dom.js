@@ -25,6 +25,8 @@ export const dom = {
     gitDiffMinimapEl: document.getElementById('git-diff-minimap'),
     gitDiffMinimapViewportEl: document.getElementById('git-diff-minimap-viewport'),
     gitCommitViewEl: document.getElementById('git-commit-view'),
+    gitCommitMinimapEl: document.getElementById('git-commit-minimap'),
+    gitCommitMinimapViewportEl: document.getElementById('git-commit-minimap-viewport'),
     gitCommitContentEl: document.getElementById('git-commit-content'),
     gitCommitPathEl: document.getElementById('git-commit-path'),
     gitCommitMetaEl: document.getElementById('git-commit-meta'),

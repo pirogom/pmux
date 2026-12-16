@@ -868,6 +868,23 @@ function renderGitDiff(container, text) {
 
 let diffMinimapRegions = [];
 
+// Minimap wiring: both the working-tree diff viewer and the per-file commit
+// viewer show the same change overview band so hunks can be jumped to directly.
+function getDiffMinimapParts(target) {
+    if (target === 'commit') {
+        return {
+            container: dom.gitCommitContentEl,
+            minimap: dom.gitCommitMinimapEl,
+            viewport: dom.gitCommitMinimapViewportEl,
+        };
+    }
+    return {
+        container: dom.gitDiffContentEl,
+        minimap: dom.gitDiffMinimapEl,
+        viewport: dom.gitDiffMinimapViewportEl,
+    };
+}
+
 // Preserve per-line newlines when copying a selection from the diff / commit
 // viewers (lines are rendered as block spans without literal \n characters).
 function handleGitDiffCopy(e) {
@@ -898,13 +915,14 @@ function handleGitDiffCopy(e) {
     showToast('Copied to clipboard', 'info');
 }
 
-function clearDiffMinimap() {
-    diffMinimapRegions = [];
-    if (!dom.gitDiffMinimapEl) return;
-    dom.gitDiffMinimapEl.querySelectorAll('.git-diff-minimap-seg').forEach(s => s.remove());
-    if (dom.gitDiffMinimapViewportEl) {
-        dom.gitDiffMinimapViewportEl.style.top = '0px';
-        dom.gitDiffMinimapViewportEl.style.height = '0px';
+function clearDiffMinimap(target = 'diff') {
+    if (target === 'diff') diffMinimapRegions = [];
+    const { minimap, viewport } = getDiffMinimapParts(target);
+    if (!minimap) return;
+    minimap.querySelectorAll('.git-diff-minimap-seg').forEach(s => s.remove());
+    if (viewport) {
+        viewport.style.top = '0px';
+        viewport.style.height = '0px';
     }
 }
 
@@ -925,34 +943,36 @@ function collectDiffRegions(container) {
     return regions;
 }
 
-function updateDiffMinimapViewport() {
-    if (!dom.gitDiffMinimapEl || !dom.gitDiffMinimapViewportEl || !dom.gitDiffContentEl) return;
-    const container = dom.gitDiffContentEl;
+function updateDiffMinimapViewport(target = 'diff') {
+    const { container, minimap, viewport } = getDiffMinimapParts(target);
+    if (!minimap || !viewport || !container) return;
     const scrollHeight = container.scrollHeight;
     const clientHeight = container.clientHeight;
-    const minimapHeight = dom.gitDiffMinimapEl.clientHeight;
+    const minimapHeight = minimap.clientHeight;
     if (!scrollHeight || !minimapHeight || clientHeight >= scrollHeight) {
-        dom.gitDiffMinimapViewportEl.style.top = '0px';
-        dom.gitDiffMinimapViewportEl.style.height = '0px';
+        viewport.style.top = '0px';
+        viewport.style.height = '0px';
         return;
     }
     const vh = Math.max(10, clientHeight / scrollHeight * minimapHeight);
     const vtop = container.scrollTop / scrollHeight * minimapHeight;
-    dom.gitDiffMinimapViewportEl.style.top = `${vtop}px`;
-    dom.gitDiffMinimapViewportEl.style.height = `${vh}px`;
+    viewport.style.top = `${vtop}px`;
+    viewport.style.height = `${vh}px`;
 }
 
-function buildDiffMinimap(container) {
-    clearDiffMinimap();
-    if (!dom.gitDiffMinimapEl || !dom.gitDiffMinimapViewportEl || !container) return;
+function buildDiffMinimap(container, target = 'diff') {
+    clearDiffMinimap(target);
+    const { minimap, viewport } = getDiffMinimapParts(target);
+    if (!minimap || !viewport || !container) return;
     const scrollHeight = container.scrollHeight;
     const clientHeight = container.clientHeight;
-    const minimapHeight = dom.gitDiffMinimapEl.clientHeight;
+    const minimapHeight = minimap.clientHeight;
     if (!scrollHeight || !minimapHeight || clientHeight >= scrollHeight) return;
 
-    diffMinimapRegions = collectDiffRegions(container);
+    const regions = collectDiffRegions(container);
+    if (target === 'diff') diffMinimapRegions = regions;
     const scale = minimapHeight / scrollHeight;
-    for (const region of diffMinimapRegions) {
+    regions.forEach((region, idx) => {
         const first = region.els[0];
         const last = region.els[region.els.length - 1];
         const top = first.offsetTop * scale;
@@ -964,11 +984,11 @@ function buildDiffMinimap(container) {
         seg.classList.add(hasAdd && hasDel ? 'is-mixed' : (hasAdd ? 'is-add' : 'is-del'));
         seg.style.top = `${top}px`;
         seg.style.height = `${Math.max(2, bottom - top)}px`;
-        seg.title = `${region.els.length} changed line${region.els.length > 1 ? 's' : ''}`;
+        seg.title = `Hunk ${idx + 1}/${regions.length} · ${region.els.length} changed line${region.els.length > 1 ? 's' : ''}`;
         seg.addEventListener('click', (e) => {
             e.stopPropagation();
             container.scrollTop = Math.max(0, first.offsetTop - 8);
-            updateDiffMinimapViewport();
+            updateDiffMinimapViewport(target);
         });
         seg.addEventListener('mouseenter', () => {
             seg.classList.add('is-hover');
@@ -978,9 +998,24 @@ function buildDiffMinimap(container) {
             seg.classList.remove('is-hover');
             region.els.forEach(el => el.classList.remove('git-diff-hover'));
         });
-        dom.gitDiffMinimapEl.insertBefore(seg, dom.gitDiffMinimapViewportEl);
-    }
-    updateDiffMinimapViewport();
+        minimap.insertBefore(seg, viewport);
+    });
+    updateDiffMinimapViewport(target);
+}
+
+// Scrolls the viewer to a specific hunk (1-based index) and briefly highlights
+// its changed lines so the user can tell exactly where the jump landed.
+function jumpToDiffHunk(container, target, index) {
+    if (!container) return;
+    const regions = collectDiffRegions(container);
+    if (regions.length === 0) return;
+    const clamped = Math.min(Math.max(index, 1), regions.length);
+    const region = regions[clamped - 1];
+    const first = region.els[0];
+    container.scrollTop = Math.max(0, first.offsetTop - 8);
+    region.els.forEach(el => el.classList.add('git-diff-flash'));
+    setTimeout(() => region.els.forEach(el => el.classList.remove('git-diff-flash')), 900);
+    updateDiffMinimapViewport(target);
 }
 
 function scrollDiffToFirstChange(container) {
@@ -1123,6 +1158,7 @@ function selectCommitFile(path) {
     }
     if (dom.gitCommitContentEl.dataset.renderedFor === `${commitDetail.hash}:${path}`) {
         dom.gitCommitContentEl.scrollTop = 0;
+        updateDiffMinimapViewport('commit');
         return;
     }
     let text = file.diff || '';
@@ -1131,6 +1167,7 @@ function selectCommitFile(path) {
     renderGitDiff(dom.gitCommitContentEl, text);
     dom.gitCommitContentEl.dataset.renderedFor = `${commitDetail.hash}:${path}`;
     dom.gitCommitContentEl.scrollTop = 0;
+    buildDiffMinimap(dom.gitCommitContentEl, 'commit');
 }
 
 function renderCommitMeta(res) {
@@ -1286,6 +1323,7 @@ export function closeDiffView() {
     if (dom.gitCommitFilesEl) dom.gitCommitFilesEl.innerHTML = '';
     setCommitLoading(false);
     clearDiffMinimap();
+    clearDiffMinimap('commit');
 }
 
 function showOpOutput(res) {
@@ -1351,7 +1389,10 @@ export function initGitEvents() {
     });
 
     if (dom.gitDiffContentEl) {
-        dom.gitDiffContentEl.addEventListener('scroll', updateDiffMinimapViewport);
+        dom.gitDiffContentEl.addEventListener('scroll', () => updateDiffMinimapViewport('diff'));
+    }
+    if (dom.gitCommitContentEl) {
+        dom.gitCommitContentEl.addEventListener('scroll', () => updateDiffMinimapViewport('commit'));
     }
     [dom.gitDiffContentEl, dom.gitCommitContentEl].forEach(el => {
         if (el) el.addEventListener('copy', handleGitDiffCopy);
@@ -1359,19 +1400,50 @@ export function initGitEvents() {
     // Focus the diff area when a commit opens so keyboard scrolling works
     // without clicking into it first.
     dom.gitCommitContentEl?.setAttribute('tabindex', '0');
-    if (dom.gitDiffMinimapEl) {
-        dom.gitDiffMinimapEl.addEventListener('click', (e) => {
-            if (!dom.gitDiffContentEl) return;
-            const rect = dom.gitDiffMinimapEl.getBoundingClientRect();
+    // Minimap click: jump proportionally. Minimap hunk segments handle their
+    // own click (with stopPropagation) to land exactly on the hunk.
+    [[dom.gitDiffMinimapEl, 'diff'], [dom.gitCommitMinimapEl, 'commit']].forEach(([minimap, target]) => {
+        if (!minimap) return;
+        minimap.addEventListener('click', (e) => {
+            const { container } = getDiffMinimapParts(target);
+            if (!container) return;
+            const rect = minimap.getBoundingClientRect();
             if (rect.height <= 0) return;
             const ratio = (e.clientY - rect.top) / rect.height;
-            dom.gitDiffContentEl.scrollTop = Math.max(0, ratio * (dom.gitDiffContentEl.scrollHeight - dom.gitDiffContentEl.clientHeight));
-            updateDiffMinimapViewport();
+            container.scrollTop = Math.max(0, ratio * (container.scrollHeight - container.clientHeight));
+            updateDiffMinimapViewport(target);
         });
-    }
+    });
+    // Alt+Down / Alt+Up: jump to the next / previous change hunk in whichever
+    // diff viewer is open (commit viewer or working-tree diff viewer).
+    document.addEventListener('keydown', (e) => {
+        if (!e.altKey || e.ctrlKey || e.metaKey) return;
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        const target = (dom.gitCommitViewEl && !dom.gitCommitViewEl.classList.contains('hidden')) ? 'commit'
+            : ((dom.gitDiffViewEl && !dom.gitDiffViewEl.classList.contains('hidden')) ? 'diff' : null);
+        if (!target) return;
+        const { container } = getDiffMinimapParts(target);
+        if (!container) return;
+        const regions = collectDiffRegions(container);
+        if (regions.length === 0) return;
+        e.preventDefault();
+        // Current hunk = the last one whose first line is at or above the
+        // viewport top (plus a small tolerance), then move by one.
+        const marker = container.scrollTop + 8;
+        let current = -1;
+        regions.forEach((region, idx) => {
+            if (region.els[0].offsetTop <= marker) current = idx;
+        });
+        const next = e.key === 'ArrowDown' ? current + 1 : current - 1;
+        if (next < 0 || next >= regions.length) return;
+        jumpToDiffHunk(container, target, next + 1);
+    });
     window.addEventListener('resize', () => {
         if (dom.gitDiffViewEl && dom.gitDiffContentEl && !dom.gitDiffViewEl.classList.contains('hidden')) {
-            buildDiffMinimap(dom.gitDiffContentEl);
+            buildDiffMinimap(dom.gitDiffContentEl, 'diff');
+        }
+        if (dom.gitCommitViewEl && dom.gitCommitContentEl && !dom.gitCommitViewEl.classList.contains('hidden')) {
+            buildDiffMinimap(dom.gitCommitContentEl, 'commit');
         }
     });
 

@@ -150,6 +150,8 @@ func (s *Server) Start() error {
 	mux.HandleFunc("POST /api/todo/save", s.handleTodoSave)
 	mux.HandleFunc("POST /api/note/load", s.handleNoteLoad)
 	mux.HandleFunc("POST /api/note/save", s.handleNoteSave)
+	mux.HandleFunc("POST /api/git/flags/load", s.handleGitFlagsLoad)
+	mux.HandleFunc("POST /api/git/flags/save", s.handleGitFlagsSave)
 	mux.HandleFunc("POST /api/server/kill", s.handleKillServer)
 	mux.HandleFunc("GET /ws/pane/", s.handleWSPane)
 	mux.HandleFunc("GET /ws/events", s.handleWSEvents)

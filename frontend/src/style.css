@@ -1240,11 +1240,78 @@ body.pane-drag-active .pane-element {
   border-left-color: var(--today);
 }
 
+.git-log-item.is-flagged {
+  border-left-color: var(--danger);
+  box-shadow: inset 0 0 0 1px rgba(224, 108, 117, 0.45);
+}
+
+.git-log-item.is-flagged.is-today {
+  border-left-color: var(--danger);
+  box-shadow: inset 0 0 0 1px rgba(224, 108, 117, 0.55);
+}
+
 .git-log-top {
   display: flex;
   align-items: center;
   gap: 6px;
   font-family: var(--font-mono);
+}
+
+.git-log-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.git-log-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 0.12s ease, color 0.12s ease, background-color 0.12s ease;
+  user-select: none;
+}
+
+.git-log-item:hover .git-log-action-btn,
+.git-log-action-btn:focus-visible {
+  opacity: 1;
+}
+
+.git-log-action-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-bright);
+}
+
+.git-log-copy-btn.is-copied {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.git-log-flag-btn .git-flag-cloth {
+  fill: none;
+}
+
+.git-log-flag-btn.is-flagged {
+  color: var(--danger);
+  opacity: 1;
+}
+
+.git-log-flag-btn.is-flagged .git-flag-cloth {
+  fill: currentColor;
+}
+
+.git-log-flag-btn.is-flagged:hover {
+  color: #f0808a;
 }
 
 .git-log-hash {

@@ -20,8 +20,20 @@ const gitLogState = {
 let gitLogRequestSeq = 0;
 let gitLogForceReload = false;
 
+let gitLogFlags = new Set();
+let gitLogFlagsWorkDir = '';
+let gitLogFlagsSeq = 0;
+// Serialize flag saves so rapid toggles cannot race and let an older snapshot
+// overwrite a newer one.
+let gitFlagSaveChain = Promise.resolve();
+
+const COPY_ICON_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"></path></svg>';
+const CHECK_ICON_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"></path></svg>';
+const FLAG_ICON_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 2.5v11"></path><path class="git-flag-cloth" d="M3.5 3h8l-2 3 2 3h-8"></path></svg>';
+
 function clearGitLogState() {
     gitLogRequestSeq++;
+    gitLogFlagsSeq++;
     gitLogState.workDir = '';
     gitLogState.commits = [];
     gitLogState.nextCursor = '';
@@ -29,6 +41,8 @@ function clearGitLogState() {
     gitLogState.headHash = '';
     gitLogState.loading = false;
     gitLogState.error = false;
+    gitLogFlags = new Set();
+    gitLogFlagsWorkDir = '';
     if (gitLogState.observer) gitLogState.observer.disconnect();
 }
 
@@ -387,6 +401,124 @@ async function callGitShow(workDir, hash) {
     return await apiGet(`/api/git/show?dir=${encodeURIComponent(workDir)}&hash=${encodeURIComponent(hash)}`);
 }
 
+async function callLoadGitFlags(workDir) {
+    const res = await apiPost('/api/git/flags/load', { workDir });
+    return Array.isArray(res) ? res : [];
+}
+
+async function callSaveGitFlags(workDir, hashes) {
+    const res = await apiPost('/api/git/flags/save', { workDir, hashes });
+    if (!res || res.success !== true) {
+        throw new Error('Failed to save git flags');
+    }
+}
+
+async function copyTextToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch (e) {
+            // Fall through to execCommand fallback below.
+        }
+    }
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        ta.style.pointerEvents = 'none';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+    } catch (e) {
+        return false;
+    }
+}
+
+function applyFlagStateToItem(itemEl, flagged) {
+    if (!itemEl) return;
+    itemEl.classList.toggle('is-flagged', flagged);
+    const btn = itemEl.querySelector('.git-log-flag-btn');
+    if (btn) {
+        btn.classList.toggle('is-flagged', flagged);
+        btn.title = flagged ? 'Remove flag' : 'Flag commit';
+        btn.setAttribute('aria-pressed', flagged ? 'true' : 'false');
+        btn.setAttribute('aria-label', btn.title);
+    }
+}
+
+function syncGitLogFlagUI() {
+    if (!dom.gitLogContainerEl) return;
+    dom.gitLogContainerEl.querySelectorAll('.git-log-item').forEach(el => {
+        const hash = el.dataset.hash;
+        if (hash) applyFlagStateToItem(el, gitLogFlags.has(hash));
+    });
+}
+
+async function ensureGitFlagsLoaded(workDir) {
+    if (!workDir) return false;
+    if (gitLogFlagsWorkDir === workDir) return true;
+    const seq = ++gitLogFlagsSeq;
+    try {
+        const hashes = await callLoadGitFlags(workDir);
+        if (seq !== gitLogFlagsSeq) return false;
+        gitLogFlags = new Set(hashes);
+        gitLogFlagsWorkDir = workDir;
+        syncGitLogFlagUI();
+        return true;
+    } catch (e) {
+        if (seq !== gitLogFlagsSeq) return false;
+        console.error('Failed to load git flags:', e);
+        return false;
+    }
+}
+
+async function resyncGitFlags(workDir) {
+    if (!workDir || gitLogFlagsWorkDir !== workDir) return;
+    const seq = ++gitLogFlagsSeq;
+    try {
+        const hashes = await callLoadGitFlags(workDir);
+        if (seq !== gitLogFlagsSeq || gitLogFlagsWorkDir !== workDir) return;
+        gitLogFlags = new Set(hashes);
+        syncGitLogFlagUI();
+    } catch (e) {
+        console.error('Failed to resync git flags:', e);
+    }
+}
+
+async function toggleGitCommitFlag(workDir, hash) {
+    if (!workDir || !hash) return;
+    if (gitLogFlagsWorkDir !== workDir) {
+        const loaded = await ensureGitFlagsLoaded(workDir);
+        if (!loaded) {
+            showToast('Failed to load commit flags', 'error');
+            return;
+        }
+    }
+    const nextFlagged = !gitLogFlags.has(hash);
+    if (nextFlagged) {
+        gitLogFlags.add(hash);
+    } else {
+        gitLogFlags.delete(hash);
+    }
+    syncGitLogFlagUI();
+
+    gitFlagSaveChain = gitFlagSaveChain
+        .then(() => {
+            if (gitLogFlagsWorkDir !== workDir) return;
+            return callSaveGitFlags(workDir, Array.from(gitLogFlags));
+        })
+        .catch(async (e) => {
+            console.error('Failed to save git flags:', e);
+            showToast('Failed to save commit flag', 'error');
+            await resyncGitFlags(workDir);
+        });
+}
+
 // --- Git actions ---
 
 async function gitRemoteAction(action) {
@@ -588,7 +720,12 @@ function isTodayCommit(dateStr) {
 function createGitLogItem(workDir, c) {
     const itemEl = document.createElement('div');
     const isToday = isTodayCommit(c.date);
-    itemEl.className = 'git-log-item' + (c.isHead ? ' is-head' : '') + (isToday ? ' is-today' : '');
+    const isFlagged = gitLogFlags.has(c.hash);
+    itemEl.className = 'git-log-item'
+        + (c.isHead ? ' is-head' : '')
+        + (isToday ? ' is-today' : '')
+        + (isFlagged ? ' is-flagged' : '');
+    itemEl.dataset.hash = c.hash;
 
     const top = document.createElement('div');
     top.className = 'git-log-top';
@@ -606,6 +743,50 @@ function createGitLogItem(workDir, c) {
         refsEl.textContent = c.refs.join(', ');
         top.appendChild(refsEl);
     }
+
+    const actionsEl = document.createElement('div');
+    actionsEl.className = 'git-log-actions';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'git-log-action-btn git-log-copy-btn';
+    copyBtn.innerHTML = COPY_ICON_SVG;
+    copyBtn.title = `Copy commit hash (${c.shortHash})`;
+    copyBtn.setAttribute('aria-label', `Copy commit hash ${c.shortHash}`);
+    let copyResetTimer = null;
+    copyBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const ok = await copyTextToClipboard(c.shortHash);
+        if (!ok) {
+            showToast('Failed to copy commit hash', 'error');
+            return;
+        }
+        showToast(`Copied ${c.shortHash}`, 'success');
+        copyBtn.classList.add('is-copied');
+        copyBtn.innerHTML = CHECK_ICON_SVG;
+        if (copyResetTimer) clearTimeout(copyResetTimer);
+        copyResetTimer = setTimeout(() => {
+            copyBtn.classList.remove('is-copied');
+            copyBtn.innerHTML = COPY_ICON_SVG;
+            copyResetTimer = null;
+        }, 1200);
+    });
+    actionsEl.appendChild(copyBtn);
+
+    const flagBtn = document.createElement('button');
+    flagBtn.type = 'button';
+    flagBtn.className = 'git-log-action-btn git-log-flag-btn' + (isFlagged ? ' is-flagged' : '');
+    flagBtn.innerHTML = FLAG_ICON_SVG;
+    flagBtn.title = isFlagged ? 'Remove flag' : 'Flag commit';
+    flagBtn.setAttribute('aria-pressed', isFlagged ? 'true' : 'false');
+    flagBtn.setAttribute('aria-label', flagBtn.title);
+    flagBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleGitCommitFlag(workDir, c.hash);
+    });
+    actionsEl.appendChild(flagBtn);
+
+    top.appendChild(actionsEl);
     itemEl.appendChild(top);
 
     const msgEl = document.createElement('div');
@@ -740,7 +921,10 @@ async function resetGitLog(workDir) {
     gitLogState.error = false;
     renderGitLogFooter();
     try {
-        const page = await callGitLog(workDir, GIT_LOG_PAGE_SIZE, '');
+        const [page] = await Promise.all([
+            callGitLog(workDir, GIT_LOG_PAGE_SIZE, ''),
+            ensureGitFlagsLoaded(workDir),
+        ]);
         if (seq !== gitLogRequestSeq) return;
         gitLogState.loading = false;
         applyGitLogPage(workDir, page);

@@ -95,6 +95,84 @@ function initGitPanelResizer() {
     });
 }
 
+// Vertical resizer between Changes (top) and History (bottom) sections
+const GIT_SPLIT_RATIO_KEY = 'pmux_git_split_ratio';
+const GIT_SPLIT_DEFAULT_RATIO = 0.45;
+const GIT_SPLIT_MIN_PX = 60;
+
+function initGitSectionResizer() {
+    const splitEl = document.getElementById('git-sections-split');
+    const changesEl = document.getElementById('git-changes-section');
+    const historyEl = document.getElementById('git-history-section');
+    const resizer = document.getElementById('git-section-resizer');
+    if (!splitEl || !changesEl || !historyEl || !resizer) return;
+
+    const applyRatio = (ratio) => {
+        const clamped = Math.min(0.85, Math.max(0.15, ratio));
+        changesEl.style.flex = `${clamped} 1 0`;
+        historyEl.style.flex = `${1 - clamped} 1 0`;
+        return clamped;
+    };
+
+    const saveRatio = (ratio) => {
+        try {
+            localStorage.setItem(GIT_SPLIT_RATIO_KEY, String(ratio));
+        } catch (_) {}
+    };
+
+    let currentRatio = GIT_SPLIT_DEFAULT_RATIO;
+    try {
+        const saved = parseFloat(localStorage.getItem(GIT_SPLIT_RATIO_KEY));
+        if (!Number.isNaN(saved) && saved >= 0.15 && saved <= 0.85) {
+            currentRatio = saved;
+        }
+    } catch (_) {}
+    currentRatio = applyRatio(currentRatio);
+
+    let isResizing = false;
+
+    const stopResize = () => {
+        if (!isResizing) return;
+        isResizing = false;
+        resizer.classList.remove('dragging');
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+        saveRatio(currentRatio);
+    };
+
+    resizer.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        isResizing = true;
+        resizer.classList.add('dragging');
+        document.body.style.cursor = 'ns-resize';
+        document.body.style.userSelect = 'none';
+    });
+
+    resizer.addEventListener('dblclick', () => {
+        currentRatio = applyRatio(GIT_SPLIT_DEFAULT_RATIO);
+        saveRatio(currentRatio);
+    });
+
+    document.addEventListener('mousemove', (e) => {
+        if (!isResizing) return;
+        if (e.buttons === 0) {
+            stopResize();
+            return;
+        }
+        const rect = splitEl.getBoundingClientRect();
+        const resizerHeight = resizer.offsetHeight || 14;
+        const available = rect.height - resizerHeight;
+        if (available <= GIT_SPLIT_MIN_PX * 2) return;
+        const rawTop = e.clientY - rect.top - resizerHeight / 2;
+        const clampedTop = Math.min(available - GIT_SPLIT_MIN_PX, Math.max(GIT_SPLIT_MIN_PX, rawTop));
+        currentRatio = applyRatio(clampedTop / available);
+    });
+
+    document.addEventListener('mouseup', stopResize);
+    window.addEventListener('blur', stopResize);
+}
+
 function updateGitButtonBadge(count) {
     const badgeEl = document.getElementById('git-btn-badge');
     if (!badgeEl) return;
@@ -839,7 +917,7 @@ function ensureGitLogObserver() {
         gitLogState.observer = new IntersectionObserver((entries) => {
             if (!gitLogState.hasMore || gitLogState.loading || gitLogState.error) return;
             if (entries.some(e => e.isIntersecting)) loadMoreGitLog();
-        }, { root: dom.gitLogContainerEl.closest('.git-panel-body'), rootMargin: '80px' });
+        }, { root: dom.gitLogContainerEl, rootMargin: '80px' });
     }
     gitLogState.observer.disconnect();
     gitLogState.observer.observe(footer);
@@ -1660,6 +1738,7 @@ export function initGitEvents() {
     }
 
     initGitPanelResizer();
+    initGitSectionResizer();
 
     const pollSelectEl = document.getElementById('git-poll-interval-select');
     if (pollSelectEl) {

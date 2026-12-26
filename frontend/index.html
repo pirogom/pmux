@@ -128,10 +128,17 @@
                         <button id="btn-git-commit" class="btn btn-sm btn-primary" title="Commit staged changes">Commit</button>
                     </div>
                 </div>
-                <div class="git-section-title">Changes <span id="git-changes-count" class="git-section-count"></span></div>
-                <div id="git-changes-container" class="git-changes-list"></div>
-                <div class="git-section-title">History</div>
-                <div id="git-log-container" class="git-log-list"></div>
+                <div id="git-sections-split" class="git-sections-split">
+                    <section id="git-changes-section" class="git-section git-changes-section">
+                        <div class="git-section-title">Changes <span id="git-changes-count" class="git-section-count"></span></div>
+                        <div id="git-changes-container" class="git-changes-list"></div>
+                    </section>
+                    <div id="git-section-resizer" class="git-section-resizer" title="Drag to resize sections"></div>
+                    <section id="git-history-section" class="git-section git-history-section">
+                        <div class="git-section-title">History</div>
+                        <div id="git-log-container" class="git-log-list"></div>
+                    </section>
+                </div>
                 <pre id="git-op-output" class="git-op-output hidden"></pre>
             </div>
             <div class="git-panel-footer">

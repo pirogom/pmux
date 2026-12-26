@@ -1079,16 +1079,21 @@ body.pane-drag-active .pane-element {
 }
 
 .git-changes-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding-right: 4px;
 }
 
-/* Scrollable panel body holding all git sections */
+/* Panel body holding fixed controls + split scrollable Changes / History sections */
 .git-panel-body {
   flex: 1;
+  min-height: 0;
   padding: 12px 16px;
-  overflow-y: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1099,6 +1104,7 @@ body.pane-drag-active .pane-element {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .git-branch-select {
@@ -1150,6 +1156,7 @@ body.pane-drag-active .pane-element {
   background: rgba(255, 255, 255, 0.04);
   border-radius: 6px;
   border: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .git-commit-row {
@@ -1181,6 +1188,53 @@ body.pane-drag-active .pane-element {
   margin-left: auto;
 }
 
+/* Split container separating Changes (top) and History (bottom) */
+.git-sections-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.git-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 48px;
+  overflow: hidden;
+}
+
+.git-changes-section {
+  flex: 45 1 0;
+}
+
+.git-history-section {
+  flex: 55 1 0;
+}
+
+.git-section-resizer {
+  flex-shrink: 0;
+  height: 14px;
+  cursor: ns-resize;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.git-section-resizer::before {
+  content: '';
+  width: 100%;
+  height: 1px;
+  background-color: var(--border);
+  transition: background-color 0.15s ease, height 0.15s ease;
+}
+
+.git-section-resizer:hover::before,
+.git-section-resizer.dragging::before {
+  height: 2px;
+  background-color: var(--primary, #528bff);
+}
+
 /* Section titles */
 .git-section-title {
   font-size: 0.75rem;
@@ -1191,6 +1245,8 @@ body.pane-drag-active .pane-element {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
+  margin-bottom: 6px;
 }
 
 .git-section-count {
@@ -1202,9 +1258,13 @@ body.pane-drag-active .pane-element {
 
 /* Commit history list */
 .git-log-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  padding-right: 4px;
 }
 
 .git-log-item {
@@ -1846,7 +1906,7 @@ body.pane-drag-active .pane-element {
   white-space: pre-wrap;
   word-break: break-word;
   min-height: 64px;
-  max-height: 40vh;
+  max-height: 20vh;
   overflow-y: auto;
   flex-shrink: 0;
   color: var(--text-main);

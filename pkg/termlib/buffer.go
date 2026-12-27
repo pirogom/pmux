@@ -213,9 +213,10 @@ func (b *buffer) clearHistory() {
 	b.base = 0
 }
 
-// resize mirrors xterm.js Buffer.resize with the windowsPty option set: rows
-// gained at the bottom are blank, because ConPTY cannot take lines back from
-// the history.
+// resize mirrors xterm.js Buffer.resize with the windowsPty and
+// reflowCursorLine options set: rows gained at the bottom are blank, because
+// ConPTY cannot take lines back from the history, and the line holding the
+// cursor is rewrapped like any other, as ConPTY does.
 func (b *buffer) resize(oldCols, oldRows, cols, rows int) {
 	null := blankCell(colorDefault)
 	if len(b.lines) > 0 {
@@ -259,6 +260,49 @@ func (b *buffer) resize(oldCols, oldRows, cols, rows int) {
 	}
 }
 
+// cursorOffset returns the first row of the wrapped line holding the cursor and
+// the cursor's distance in cells from the start of that line.
+func (b *buffer) cursorOffset(cols int) (*Line, int) {
+	y := b.base + b.y
+	first, end := y, y+1
+	for first > 0 && b.lines[first].Wrapped {
+		first--
+	}
+	for end < len(b.lines) && b.lines[end].Wrapped {
+		end++
+	}
+	offset := b.x
+	for i := 0; i < y-first; i++ {
+		offset += wrappedLength(b.lines[first:end], i, cols)
+	}
+	return b.lines[first], offset
+}
+
+// moveToOffset puts the cursor back on the character it was on before the line
+// starting at first was rewrapped. xterm.js only keeps its column.
+func (b *buffer) moveToOffset(first *Line, offset, cols, rows int) {
+	for y, l := range b.lines {
+		if l != first {
+			continue
+		}
+		end := y + 1
+		for end < len(b.lines) && b.lines[end].Wrapped {
+			end++
+		}
+		i := 0
+		for ; i < end-y-1; i++ {
+			n := wrappedLength(b.lines[y:end], i, cols)
+			if offset < n {
+				break
+			}
+			offset -= n
+		}
+		b.x = min(offset, cols-1)
+		b.y = min(max(y+i-b.base, 0), rows-1)
+		return
+	}
+}
+
 // trim drops the oldest lines beyond the history limit.
 func (b *buffer) trim(rows int) {
 	n := len(b.lines) - rows - b.history
@@ -285,7 +329,6 @@ func wrappedLength(group []*Line, i, cols int) int {
 
 func (b *buffer) reflowLarger(oldCols, cols, rows int) {
 	null := blankCell(colorDefault)
-	cursor := b.base + b.y
 	kept := make([]*Line, 0, len(b.lines))
 	removed := 0
 	for y := 0; y < len(b.lines); {
@@ -294,8 +337,7 @@ func (b *buffer) reflowLarger(oldCols, cols, rows int) {
 			end++
 		}
 		group := b.lines[y:end]
-		// The program redraws the line holding the cursor itself.
-		if len(group) == 1 || (cursor >= y && cursor < end) {
+		if len(group) == 1 {
 			kept = append(kept, group...)
 			y = end
 			continue
@@ -407,9 +449,6 @@ func (b *buffer) reflowSmaller(oldCols, cols, rows int) {
 			y--
 		}
 		group := append([]*Line(nil), all[y:end]...)
-		if cursor := b.base + b.y; cursor >= y && cursor < end {
-			continue
-		}
 
 		lastLen := group[len(group)-1].trimmedLength()
 		lengths := smallerLengths(group, oldCols, cols)

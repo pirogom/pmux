@@ -88,9 +88,15 @@ type LayoutNode struct {
 // mirroring tmux's `window-size largest`), so each client only reports its
 // own viewport size and the underlying ConPTY is resized only when the
 // canonical size itself changes.
+// outMsg is a frame for a client: terminal output, or a JSON control message.
+type outMsg struct {
+	data    []byte
+	control bool
+}
+
 type clientView struct {
 	conn *websocket.Conn
-	ch   chan []byte
+	ch   chan outMsg
 	cols int
 	rows int
 }
@@ -226,13 +232,14 @@ func (p *Pane) renderResync() []byte {
 }
 
 // resizeScreen keeps the shadow screen model in step with the pane's canonical
-// terminal size.
-func (p *Pane) resizeScreen(cols, rows int) {
+// terminal size. It returns the output that corrects the clients' cursor.
+func (p *Pane) resizeScreen(cols, rows int) []byte {
 	p.screenMu.Lock()
 	defer p.screenMu.Unlock()
-	if p.screen != nil {
-		p.screen.Resize(cols, rows)
+	if p.screen != nil && p.screen.Resize(cols, rows) {
+		return p.parser.ResizeSequence()
 	}
+	return nil
 }
 
 // WriteInput queues terminal input for the pane. Ordering is preserved: once
@@ -328,7 +335,7 @@ func (p *Pane) resyncClient(conn *websocket.Conn) {
 	defer p.mu.Unlock()
 	if cv := p.Clients[conn]; cv != nil {
 		select {
-		case cv.ch <- append([]byte("\x1bc"), p.renderResync()...):
+		case cv.ch <- outMsg{data: append([]byte("\x1bc"), p.renderResync()...)}:
 		default: // the next output chunk disconnects a client this far behind
 		}
 	}
@@ -420,31 +427,37 @@ func (p *Pane) canonicalSize() (cols, rows int) {
 	return cols, rows
 }
 
-// broadcastPaneSize notifies all attached clients of the pane's canonical
-// terminal size. Each client sizes its terminal buffer to this size; clients
+// queuePaneSize notifies all attached clients of the pane's canonical
+// terminal size, followed by cursor. It must be called with p.mu held: the
+// message has to take the same place in every client's stream as the resize has
+// in the shadow screen's, or they wrap output differently. It returns the
+// clients that are too far behind. Each client sizes its terminal buffer to this size; clients
 // whose viewport is smaller display a clipped viewport into the canonical
 // screen (tmux-style), so the raw byte stream stays identical for everyone.
-func (p *Pane) broadcastPaneSize(cols, rows int) {
+func (p *Pane) queuePaneSize(cols, rows int, cursor []byte) (overflowed []*websocket.Conn) {
 	msg, err := json.Marshal(map[string]interface{}{
 		"type": "pane-size",
 		"cols": cols,
 		"rows": rows,
 	})
 	if err != nil {
-		return
+		return nil
 	}
-	p.mu.Lock()
-	clients := make([]*clientView, 0, len(p.Clients))
 	for _, cv := range p.Clients {
-		clients = append(clients, cv)
+		select {
+		case cv.ch <- outMsg{data: msg, control: true}:
+		default:
+			overflowed = append(overflowed, cv.conn)
+			continue
+		}
+		if len(cursor) > 0 {
+			select {
+			case cv.ch <- outMsg{data: cursor}:
+			default: // the next output chunk disconnects a client this far behind
+			}
+		}
 	}
-	p.mu.Unlock()
-
-	for _, cv := range clients {
-		go func(c *websocket.Conn) {
-			_ = safeWriteWS(c, msg)
-		}(cv.conn)
-	}
+	return overflowed
 }
 
 // HandleClientResize records a single client's viewport size and resizes the
@@ -498,6 +511,7 @@ func (sm *SessionManager) HandleClientHidden(paneID string, conn *websocket.Conn
 func (p *Pane) commitCanonicalSize() (cols, rows int) {
 	cols, rows = p.canonicalSize()
 	changed := cols != p.Cols || rows != p.Rows
+	var overflowed []*websocket.Conn
 	if changed {
 		p.Cols = cols
 		p.Rows = rows
@@ -505,14 +519,14 @@ func (p *Pane) commitCanonicalSize() (cols, rows int) {
 		// canonical size (lock order pane.mu -> screenMu), so no output
 		// chunk can be parsed against the old dimensions once the size has
 		// changed.
-		p.resizeScreen(cols, rows)
+		overflowed = p.queuePaneSize(cols, rows, p.resizeScreen(cols, rows))
 	}
 	p.mu.Unlock()
 
 	if changed {
 		p.scheduleConptyResize()
-		p.broadcastPaneSize(cols, rows)
 	}
+	closeOverflowed(overflowed)
 	return cols, rows
 }
 
@@ -1105,7 +1119,7 @@ func (p *Pane) readLoop() {
 			var overflowed []*websocket.Conn
 			for _, cv := range p.Clients {
 				select {
-				case cv.ch <- chunk:
+				case cv.ch <- outMsg{data: chunk}:
 				default:
 					overflowed = append(overflowed, cv.conn)
 				}
@@ -1115,9 +1129,7 @@ func (p *Pane) readLoop() {
 			if notify {
 				p.onActivity(bell)
 			}
-			for _, conn := range overflowed {
-				_ = conn.Close(websocket.StatusTryAgainLater, "terminal output overflow; resync required")
-			}
+			closeOverflowed(overflowed)
 		}
 		if err != nil {
 			exitCode, exitErr := p.PTY.ExitCode()
@@ -1312,6 +1324,14 @@ func (sm *SessionManager) detachPaneLocked(sess *Session, pane *Pane) map[*webso
 	clients := pane.Clients
 	pane.Clients = make(map[*websocket.Conn]*clientView)
 	return clients
+}
+
+// closeOverflowed disconnects clients that lost a message; they reconnect and
+// are resynchronised.
+func closeOverflowed(conns []*websocket.Conn) {
+	for _, conn := range conns {
+		_ = conn.Close(websocket.StatusTryAgainLater, "terminal output overflow; resync required")
+	}
 }
 
 func closeClients(clients map[*websocket.Conn]*clientView, reason string) {

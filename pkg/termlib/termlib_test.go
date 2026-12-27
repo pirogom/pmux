@@ -1,6 +1,7 @@
 package termlib
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -485,5 +486,23 @@ func TestHardReset(t *testing.T) {
 	}
 	if got := rowText(s, 0); got != "" {
 		t.Errorf("row0 after reset = %q, want empty", got)
+	}
+}
+
+// The cursor stays on its character when the line it is on is rewrapped, as in
+// the ConPTY host.
+func TestResizeKeepsCursorOnCharacter(t *testing.T) {
+	s := NewScreen(100, 10)
+	p := NewParser(s)
+	_, _ = p.Write([]byte("banner\r\n" + strings.Repeat("p", 57) + "abcd"))
+	for _, want := range []struct{ cols, x, y int }{{30, 1, 3}, {50, 11, 2}, {100, 61, 1}} {
+		if s.Resize(want.cols, 10) {
+			if seq := string(p.ResizeSequence()); seq != fmt.Sprintf("\x1b[%d;%dH", want.y+1, want.x+1) {
+				t.Errorf("cols %d: sequence %q", want.cols, seq)
+			}
+		}
+		if x, y := s.Cursor(); x != want.x || y != want.y {
+			t.Errorf("cols %d: cursor (%d,%d), want (%d,%d)", want.cols, x, y, want.x, want.y)
+		}
 	}
 }

@@ -19,6 +19,7 @@ import (
 type xtermStep struct {
 	Write  []byte `json:"write,omitempty"`
 	Resize []int  `json:"resize,omitempty"`
+	Cursor []byte `json:"cursor,omitempty"` // sent by the daemon after a resize
 }
 
 type xtermCase struct {
@@ -36,7 +37,9 @@ func (c *xtermCase) fill(n int) {
 	c.Resync = map[int][]byte{0: p.Resync()}
 	for i, st := range c.Steps {
 		if st.Resize != nil {
-			s.Resize(st.Resize[0], st.Resize[1])
+			if s.Resize(st.Resize[0], st.Resize[1]) {
+				c.Steps[i].Cursor = p.ResizeSequence()
+			}
 		} else {
 			_, _ = p.Write(st.Write)
 		}

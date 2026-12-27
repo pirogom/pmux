@@ -19,7 +19,7 @@ const attrs = (fg, bg) => `${color(fg)}|${color(bg)}|${(fg & FLAGS) >>> 26}|${(b
 function open(cols, rows) {
     // The same options as the panes in src/workspace.js.
     const term = new xterm.Terminal({
-        cols, rows, scrollback: 1000, allowProposedApi: true,
+        cols, rows, scrollback: 1000, allowProposedApi: true, reflowCursorLine: true,
         windowsPty: { backend: 'conpty', buildNumber: 22621 }
     });
     term.loadAddon(new unicode.Unicode11Addon());
@@ -27,9 +27,10 @@ function open(cols, rows) {
     return term;
 }
 
-function step(term, { write, resize }) {
+function step(term, { write, resize, cursor }) {
     if (resize) term.resize(...resize);
-    else term._core.writeSync(Buffer.from(write, 'base64'));
+    if (cursor) term._core.writeSync(Buffer.from(cursor, 'base64'));
+    if (write) term._core.writeSync(Buffer.from(write, 'base64'));
 }
 
 function lineState(term, line, cols) {

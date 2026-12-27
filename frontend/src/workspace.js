@@ -1057,7 +1057,9 @@ function initXtermPane(containerEl, paneData) {
         // Rows gained by growing are blank, like in the ConPTY host. The build
         // number is that of a Windows whose ConPTY supports line wrapping, which
         // the bundled host does everywhere.
-        windowsPty: { backend: 'conpty', buildNumber: 22621 }
+        windowsPty: { backend: 'conpty', buildNumber: 22621 },
+        // ConPTY rewraps the prompt too, and the shells do not redraw it.
+        reflowCursorLine: true
     });
     // Character widths must match the daemon's screen model (pkg/termlib).
     term.loadAddon(new Unicode11Addon());

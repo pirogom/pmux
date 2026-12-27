@@ -175,14 +175,28 @@ func (s *Screen) Cursor() (x, y int) { return min(s.buf.x, s.cols-1), s.buf.y }
 // AltBuffer reports whether the alternate buffer is currently active.
 func (s *Screen) AltBuffer() bool { return s.buf == s.alt }
 
-// Resize changes the grid dimensions, rewrapping the main buffer.
-func (s *Screen) Resize(cols, rows int) {
+// Resize changes the grid dimensions, rewrapping the main buffer. It reports
+// whether xterm.js, resized the same way, would leave the cursor elsewhere.
+func (s *Screen) Resize(cols, rows int) (cursorMoved bool) {
 	if cols < 1 || rows < 1 || (cols == s.cols && rows == s.rows) {
-		return
+		return false
+	}
+	// Outside these conditions the cursor cannot be placed with a plain CUP.
+	track := s.buf == s.main && !s.origin && cols > 1 && cols != s.cols
+	var first *Line
+	var offset int
+	if track {
+		first, offset = s.main.cursorOffset(s.cols)
 	}
 	s.main.resize(s.cols, s.rows, cols, rows)
 	s.alt.resize(s.cols, s.rows, cols, rows)
 	s.cols, s.rows = cols, rows
+	if track {
+		x, y := s.buf.x, s.buf.y
+		s.main.moveToOffset(first, offset, cols, rows)
+		cursorMoved = x != s.buf.x || y != s.buf.y
+	}
+	return cursorMoved
 }
 
 // active returns the visible rows of the current buffer.

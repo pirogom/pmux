@@ -1,6 +1,9 @@
 package termlib
 
-import "unicode/utf8"
+import (
+	"fmt"
+	"unicode/utf8"
+)
 
 // parseState is the parser's position in the VT state machine.
 type parseState int
@@ -73,6 +76,16 @@ func (p *Parser) Resync() []byte {
 		return append(out, p.raw...)
 	}
 	return append(out, p.utf8Buf[:p.utf8N]...)
+}
+
+// ResizeSequence returns what a resized xterm.js terminal must receive for its
+// cursor to match the screen after Screen.Resize reported a moved cursor.
+func (p *Parser) ResizeSequence() []byte {
+	if p.state != stGround || p.utf8N > 0 {
+		return nil // would end up inside the unfinished sequence
+	}
+	x, y := p.s.Cursor()
+	return []byte(fmt.Sprintf("\x1b[%d;%dH", y+1, x+1))
 }
 
 // Write implements io.Writer, feeding data into the screen model.

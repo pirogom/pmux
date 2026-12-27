@@ -976,7 +976,7 @@ func (s *Server) handleWSPane(w http.ResponseWriter, r *http.Request) {
 	// client) or queued live (and not in the resync) — never both. Registering
 	// and rendering in separate lock holds let startup output land in both paths
 	// at once, doubling it and ghosting freshly created panes.
-	sendCh := make(chan []byte, 1024)
+	sendCh := make(chan outMsg, 1024)
 	var canonicalCols, canonicalRows int
 	var resync []byte
 	pane.mu.Lock()
@@ -1024,27 +1024,41 @@ func (s *Server) handleWSPane(w http.ResponseWriter, r *http.Request) {
 			select {
 			case <-ctx.Done():
 				return
-			case chunk, ok := <-sendCh:
+			case msg, ok := <-sendCh:
 				if !ok {
 					return
 				}
 				var buf bytes.Buffer
-				buf.Write(chunk)
+				var control []byte // the control message that ended the output
 
 			drainLoop:
-				for buf.Len() < 128*1024 {
+				for {
+					if msg.control {
+						control = msg.data
+						break
+					}
+					buf.Write(msg.data)
+					if buf.Len() >= 128*1024 {
+						break
+					}
 					select {
-					case extra, ok := <-sendCh:
+					case msg, ok = <-sendCh:
 						if !ok {
 							break drainLoop
 						}
-						buf.Write(extra)
 					default:
 						break drainLoop
 					}
 				}
 
-				if err := safeWriteWSBinary(conn, buf.Bytes()); err != nil {
+				var err error
+				if buf.Len() > 0 {
+					err = safeWriteWSBinary(conn, buf.Bytes())
+				}
+				if err == nil && control != nil {
+					err = safeWriteWS(conn, control)
+				}
+				if err != nil {
 					cancel()
 					return
 				}

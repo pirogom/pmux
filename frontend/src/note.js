@@ -4,6 +4,7 @@ import { getActiveWorkDir } from './state.js';
 import { dom, addClick } from './dom.js';
 import { apiPost } from './api.js';
 import { showToast, showConfirm } from './ui.js';
+import { icon, iconButton } from './icons.js';
 
 // --- Notes ---
 let noteItems = [];
@@ -49,8 +50,28 @@ function activeNote() {
     return noteItems.find(n => n.id === activeNoteId) || null;
 }
 
+// useLucideIcons replaces the toolbar icons, which Quill reads when it is built.
+function useLucideIcons() {
+    const svg = name => icon(name).outerHTML;
+    // Quill colors this line with the chosen color.
+    const withColor = name => svg(name).replace(/<path d="M4 20h16"><\/path>/, '')
+        .replace('</svg>', '<line class="ql-color-label" x1="4" y1="21" x2="20" y2="21"></line></svg>');
+    const icons = Quill.import('ui/icons');
+    Object.assign(icons, {
+        bold: svg('bold'), italic: svg('italic'), underline: svg('underline'), strike: svg('strikethrough'),
+        color: withColor('baseline'), background: withColor('highlighter'),
+        blockquote: svg('text-quote'), 'code-block': svg('square-code'), link: svg('link'), clean: svg('remove-formatting')
+    });
+    Object.assign(icons.list, { ordered: svg('list-ordered'), bullet: svg('list') });
+    Object.assign(icons.align, {
+        '': svg('text-align-start'), center: svg('text-align-center'),
+        right: svg('text-align-end'), justify: svg('text-align-justify')
+    });
+}
+
 function initQuill() {
     if (quill || !dom.noteContentEl) return;
+    useLucideIcons();
 
     const SizeAttributor = Quill.import('attributors/style/size');
     SizeAttributor.whitelist = NOTE_FONT_SIZES;
@@ -65,6 +86,10 @@ function initQuill() {
         },
         placeholder: 'Write your note here...'
     });
+
+    // The size and heading lists carry a built-in arrow.
+    document.querySelectorAll('.note-toolbar .ql-size .ql-picker-label > svg, .note-toolbar .ql-header .ql-picker-label > svg')
+        .forEach(el => el.replaceWith(icon('chevrons-up-down', 14)));
 
     quill.on('text-change', () => {
         syncActiveNoteFromDom();
@@ -150,10 +175,7 @@ function renderNoteList() {
         titleSpan.textContent = item.title || 'New Note';
         row.appendChild(titleSpan);
 
-        const delBtn = document.createElement('button');
-        delBtn.className = 'note-list-del';
-        delBtn.textContent = '✖';
-        delBtn.title = 'Delete Note';
+        const delBtn = iconButton('trash-2', 'Delete Note', 'note-list-del');
         delBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
             await deleteNote(item.id);

@@ -2,6 +2,7 @@ import { state } from './state.js';
 import { dom, addClick } from './dom.js';
 import { apiGet, apiPost } from './api.js';
 import { showToast, showConfirm } from './ui.js';
+import { iconButton } from './icons.js';
 
 const DEFAULT_SSH_CLIENT_PATH = 'C:\\Windows\\System32\\OpenSSH\\ssh.exe';
 
@@ -156,16 +157,10 @@ function renderSSHAddressList() {
         connectBtn.title = 'Connect to this address in the pane terminal';
         connectBtn.addEventListener('click', () => sshConnect(addr));
 
-        const editBtn = document.createElement('button');
-        editBtn.className = 'icon-btn-small';
-        editBtn.textContent = '✏️';
-        editBtn.title = 'Edit Address';
+        const editBtn = iconButton('pencil', 'Edit Address', 'icon-btn-small');
         editBtn.addEventListener('click', () => openSSHAddressModal(addr));
 
-        const delBtn = document.createElement('button');
-        delBtn.className = 'icon-btn-small del-btn';
-        delBtn.textContent = '✖';
-        delBtn.title = 'Delete Address';
+        const delBtn = iconButton('trash-2', 'Delete Address', 'icon-btn-small del-btn');
         delBtn.addEventListener('click', async () => {
             const confirmed = await showConfirm('Delete Address', `Are you sure you want to delete "${addr.name}"?`);
             if (!confirmed) return;

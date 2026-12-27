@@ -1,5 +1,6 @@
 import { dom, addClick } from './dom.js';
 import { apiPost } from './api.js';
+import { icon } from './icons.js';
 
 // Custom UI Components: Toast Notification & Custom Confirm Modal
 
@@ -21,15 +22,12 @@ export function showToast(message, type = 'info') {
     if (!dom.toastContainerEl) return;
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-    const icon = type === 'error' ? '❌' : type === 'success' ? '✅' : 'ℹ️';
+    const iconName = { error: 'circle-x', success: 'circle-check', warning: 'triangle-alert' }[type] || 'info';
     // Build nodes instead of innerHTML: messages embed session names and
     // server error text, which must never be parsed as markup.
-    const iconEl = document.createElement('span');
-    iconEl.textContent = icon;
     const textEl = document.createElement('span');
     textEl.textContent = String(message);
-    toast.appendChild(iconEl);
-    toast.appendChild(document.createTextNode(' '));
+    toast.appendChild(icon(iconName));
     toast.appendChild(textEl);
     dom.toastContainerEl.appendChild(toast);
 

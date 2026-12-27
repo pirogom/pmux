@@ -1,6 +1,7 @@
 import { state, getActiveTab, setActiveTab, layoutLeafIds } from './state.js';
 import { apiPost } from './api.js';
 import { showToast, showConfirm } from './ui.js';
+import { icon, iconButton, setLabel } from './icons.js';
 import { refreshSessions, attachToSession } from './workspace.js';
 import { PANE_DRAG_TYPE, endPaneDrag, zoomedPaneId } from './pane.js';
 
@@ -60,36 +61,28 @@ export function renderTabBar() {
         if (tab === current) {
             paneIds.forEach(id => activity.delete(id));
             if (zoomedPaneId(sess, tab)) {
-                tabEl.appendChild(marker('tab-zoom', '⤢', 'A pane is zoomed'));
+                tabEl.appendChild(marker('tab-zoom', 'maximize-2', 'A pane is zoomed'));
             }
         } else if (paneIds.some(id => activity.get(id) === 'bell')) {
-            tabEl.appendChild(marker('tab-dot bell', '●', 'Bell'));
+            tabEl.appendChild(marker('tab-dot bell', 'bell', 'Bell'));
         } else if (paneIds.some(id => activity.has(id))) {
-            tabEl.appendChild(marker('tab-dot', '●', 'New output'));
+            tabEl.appendChild(marker('tab-dot', 'circle', 'New output'));
         }
 
         if (sess.tabs.length > 1) {
-            const closeBtn = document.createElement('button');
-            closeBtn.className = 'tab-close';
-            closeBtn.title = 'Close Tab';
-            closeBtn.textContent = '✖';
-            tabEl.appendChild(closeBtn);
+            tabEl.appendChild(iconButton('x', 'Close Tab', 'tab-close', 14));
         }
         bar.appendChild(tabEl);
     });
 
-    const addBtn = document.createElement('button');
-    addBtn.className = 'tab-add';
-    addBtn.title = 'New Tab';
-    addBtn.textContent = '+';
-    bar.appendChild(addBtn);
+    bar.appendChild(iconButton('plus', 'New Tab', 'tab-add', 16));
 }
 
-function marker(className, text, title) {
+function marker(className, iconName, title) {
     const el = document.createElement('span');
     el.className = className;
-    el.textContent = text;
-    el.title = title;
+    el.appendChild(icon(iconName, 12));
+    setLabel(el, title);
     return el;
 }
 

@@ -1,7 +1,8 @@
 import { state } from './state.js';
 import { dom, addClick } from './dom.js';
 import { apiGet, apiPost } from './api.js';
-import { showToast, showConfirm, escapeHtml } from './ui.js';
+import { showToast, showConfirm } from './ui.js';
+import { icon, iconButton } from './icons.js';
 import { applyGitPollInterval } from './git.js';
 import { createSessionFromProfile } from './workspace.js';
 
@@ -158,6 +159,13 @@ function renderProfileList() {
     });
 }
 
+function itemActions(...buttons) {
+    const box = document.createElement('div');
+    box.className = 'item-actions';
+    box.append(...buttons);
+    return box;
+}
+
 function renderFolderItem(folder, profiles) {
     const li = document.createElement('li');
     li.className = 'profile-folder';
@@ -167,12 +175,18 @@ function renderFolderItem(folder, profiles) {
     const collapsed = collapsedFolders.has(folder.id);
     const memberCount = profiles.filter(p => p.folder === folder.id).length;
 
-    li.innerHTML = `<span class="folder-chevron">${collapsed ? '▶' : '▼'}</span>
-        <span class="folder-name">📁 ${escapeHtml(folder.name)}</span>
-        <span class="folder-count">${memberCount}</span>
-        <div class="item-actions">
-            <button class="icon-btn-small folder-del-btn" title="Delete Folder">✖</button>
-        </div>`;
+    const name = document.createElement('span');
+    name.className = 'folder-name';
+    name.textContent = folder.name;
+    const count = document.createElement('span');
+    count.className = 'folder-count';
+    count.textContent = memberCount;
+    const delBtn = iconButton('trash-2', 'Delete Folder', 'icon-btn-small folder-del-btn');
+    li.append(
+        icon(collapsed ? 'chevron-right' : 'chevron-down', 14),
+        icon(collapsed ? 'folder' : 'folder-open', 14),
+        name, count, itemActions(delBtn)
+    );
 
     li.addEventListener('click', (e) => {
         if (e.target.closest('.item-actions')) return;
@@ -186,11 +200,11 @@ function renderFolderItem(folder, profiles) {
         renderProfileList();
     });
 
-    li.querySelector('.folder-name').addEventListener('dblclick', (e) => {
+    name.addEventListener('dblclick', (e) => {
         e.stopPropagation();
         startRenameFolder(folder);
     });
-    li.querySelector('.folder-del-btn').addEventListener('click', async (e) => {
+    delBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         await deleteFolder(folder);
     });
@@ -212,17 +226,17 @@ function renderProfileItem(prof, inFolder = false) {
     li.dataset.profileId = prof.id;
     li.dataset.folderId = prof.folder || '';
     li.title = prof.name;
-    li.innerHTML = `<span>🐚 ${escapeHtml(prof.name)}</span>
-        <div class="item-actions">
-            <button class="icon-btn-small edit-btn" title="Edit Profile">✏️</button>
-            <button class="icon-btn-small del-btn" title="Delete Profile">✖</button>
-        </div>`;
+    const name = document.createElement('span');
+    name.textContent = prof.name;
+    const editBtn = iconButton('pencil', 'Edit Profile', 'icon-btn-small edit-btn');
+    const delBtn = iconButton('trash-2', 'Delete Profile', 'icon-btn-small del-btn');
+    li.append(icon('square-terminal', 14), name, itemActions(editBtn, delBtn));
     li.addEventListener('click', () => createSessionFromProfile(prof));
-    li.querySelector('.edit-btn').addEventListener('click', (e) => {
+    editBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         openProfileModal(prof);
     });
-    li.querySelector('.del-btn').addEventListener('click', async (e) => {
+    delBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         await deleteProfile(prof.id);
     });

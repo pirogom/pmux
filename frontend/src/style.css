@@ -42,6 +42,24 @@ body, html {
   height: 100vh;
 }
 
+/* Icons (src/icons.js) */
+.icon {
+  display: block;
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+
+[data-icon] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+[data-icon].hidden {
+  display: none;
+}
+
 /* Sidebar */
 .sidebar {
   width: 250px;
@@ -339,12 +357,6 @@ body.resizing-sidebar {
   box-shadow: inset 3px 0 0 var(--primary);
 }
 
-.profile-list li.profile-folder .folder-chevron {
-  flex: 0 0 auto;
-  font-size: 0.65rem;
-  color: var(--text-muted);
-}
-
 .profile-list li.profile-folder .folder-name {
   flex: 1;
   min-width: 0;
@@ -377,15 +389,8 @@ body.resizing-sidebar {
 }
 
 .profile-list li.profile-item.in-folder {
-  padding-left: 22px;
-}
-
-.profile-list li.profile-item.in-folder::before {
-  content: '└';
-  flex: 0 0 auto;
-  margin-right: 4px;
-  color: var(--text-muted);
-  font-size: 0.75rem;
+  margin-left: 16px;
+  width: calc(100% - 16px);
 }
 
 .profile-list.drag-over-empty {
@@ -783,12 +788,6 @@ body.ctrl-pressed .pane-buttons,
   cursor: pointer;
 }
 
-.pane-btn img {
-  width: 12px;
-  height: 12px;
-  pointer-events: none;
-}
-
 .pane-btn:hover,
 .pane-btn.on {
   background: var(--primary);
@@ -844,7 +843,7 @@ body.pane-drag-active .pane-element {
   font-size: 0.75rem;
 }
 
-/* Hidden Panes dropdown (opened from the ▣ Hidden toolbar button). Anchored
+/* Hidden Panes dropdown (opened from the Hidden toolbar button). Anchored
    below the button with fixed positioning so it never covers terminal
    content permanently. */
 .hidden-dropdown {
@@ -919,7 +918,7 @@ body.pane-drag-active .pane-element {
   align-self: flex-end;
 }
 
-/* Pane context menu (⋯ button or right-click on a pane header) */
+/* Pane context menu (menu button or right-click on a pane header) */
 .move-pane-menu {
   position: fixed;
   z-index: 60;
@@ -945,6 +944,15 @@ body.pane-drag-active .pane-element {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.move-pane-menu-item .icon {
+  color: var(--text-muted);
+}
+
+.tab-dot:not(.bell) .icon {
+  width: 8px;
+  fill: currentColor;
 }
 
 .move-pane-menu-item {
@@ -1437,16 +1445,12 @@ body.pane-drag-active .pane-element {
   opacity: 1;
 }
 
-.git-log-flag-btn .git-flag-cloth {
-  fill: none;
-}
-
 .git-log-flag-btn.is-flagged {
   color: var(--danger);
   opacity: 1;
 }
 
-.git-log-flag-btn.is-flagged .git-flag-cloth {
+.git-log-flag-btn.is-flagged .icon {
   fill: currentColor;
 }
 
@@ -2242,12 +2246,6 @@ body.pane-drag-active .pane-element {
   font-size: 0.85rem;
 }
 
-.btn-icon {
-  width: 16px;
-  height: 16px;
-  object-fit: contain;
-}
-
 .btn-primary {
   background-color: var(--primary);
   color: white;
@@ -2279,6 +2277,9 @@ body.pane-drag-active .pane-element {
 }
 
 .icon-btn, .icon-btn-small {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
   border: none;
   color: var(--text-muted);
@@ -2287,6 +2288,7 @@ body.pane-drag-active .pane-element {
   padding: 4px;
 }
 .icon-btn:hover, .icon-btn-small:hover { color: var(--text-bright); }
+.icon-btn.hidden, .icon-btn-small.hidden { display: none; }
 
 .btn-shutdown {
   font-size: 0.7rem;
@@ -2691,29 +2693,6 @@ body.pane-drag-active .pane-element {
   cursor: text;
 }
 
-.todo-btn {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  border-radius: 4px;
-  padding: 3px 8px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  cursor: pointer;
-  flex-shrink: 0;
-  line-height: 1.2;
-}
-
-.todo-btn:hover {
-  border-color: var(--primary);
-  color: var(--text-bright);
-}
-
-.todo-btn-del:hover {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
 .todo-empty {
   color: var(--text-muted);
   font-size: 0.85rem;
@@ -2878,6 +2857,21 @@ body.pane-drag-active .pane-element {
 }
 
 /* Dark theme visibility for Quill toolbar controls */
+.note-toolbar .ql-snow.ql-toolbar button {
+  color: var(--text-main);
+}
+
+.note-toolbar .ql-snow.ql-toolbar button:hover,
+.note-toolbar .ql-snow.ql-toolbar button.ql-active {
+  color: var(--primary);
+}
+
+.note-toolbar .ql-snow .ql-picker:not(.ql-color-picker):not(.ql-icon-picker) .icon {
+  position: absolute;
+  right: 0;
+  top: 5px;
+}
+
 .note-toolbar .ql-snow .ql-stroke,
 .note-toolbar .ql-snow .ql-stroke-miter {
   stroke: var(--text-main);

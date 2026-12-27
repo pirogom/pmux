@@ -2,6 +2,7 @@ import { getActiveWorkDir } from './state.js';
 import { dom, addClick } from './dom.js';
 import { apiPost } from './api.js';
 import { showToast, showConfirm } from './ui.js';
+import { iconButton } from './icons.js';
 
 // --- Todo List ---
 let todoItems = [];
@@ -151,10 +152,7 @@ function renderTodoList() {
             startTodoEdit(index);
         });
 
-        const strikeBtn = document.createElement('button');
-        strikeBtn.className = 'todo-btn';
-        strikeBtn.textContent = 'C';
-        strikeBtn.title = 'Toggle strikethrough';
+        const strikeBtn = iconButton('strikethrough', 'Toggle strikethrough', 'icon-btn-small');
         strikeBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
             item.strikethrough = !item.strikethrough;
@@ -162,10 +160,7 @@ function renderTodoList() {
             await saveTodo();
         });
 
-        const delBtn = document.createElement('button');
-        delBtn.className = 'todo-btn todo-btn-del';
-        delBtn.textContent = 'X';
-        delBtn.title = 'Delete';
+        const delBtn = iconButton('trash-2', 'Delete', 'icon-btn-small del-btn');
         delBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
             const confirmed = await showConfirm('Delete Todo', `Are you sure you want to delete "${item.content}"?`);

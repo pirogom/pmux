@@ -2,6 +2,7 @@ import { state, getActiveWorkDir } from './state.js';
 import { dom, addClick } from './dom.js';
 import { apiGet, apiPost, isWails } from './api.js';
 import { showToast } from './ui.js';
+import { icon, iconButton, setIcon } from './icons.js';
 
 let gitPollTimer = null;
 
@@ -26,10 +27,6 @@ let gitLogFlagsSeq = 0;
 // Serialize flag saves so rapid toggles cannot race and let an older snapshot
 // overwrite a newer one.
 let gitFlagSaveChain = Promise.resolve();
-
-const COPY_ICON_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"></path></svg>';
-const CHECK_ICON_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"></path></svg>';
-const FLAG_ICON_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 2.5v11"></path><path class="git-flag-cloth" d="M3.5 3h8l-2 3 2 3h-8"></path></svg>';
 
 function clearGitLogState() {
     gitLogRequestSeq++;
@@ -693,12 +690,10 @@ function renderGitChanges(workDir, changes) {
 
         const header = document.createElement('div');
         header.className = 'git-group-header';
-        const headerLabel = document.createElement('span');
-        headerLabel.textContent = '📂 ';
         const dirEl = document.createElement('span');
         dirEl.className = 'git-group-dir';
         dirEl.textContent = dir;
-        header.appendChild(headerLabel);
+        header.appendChild(icon('folder-open', 14));
         header.appendChild(dirEl);
         groupEl.appendChild(header);
 
@@ -723,17 +718,12 @@ function renderGitChanges(workDir, changes) {
             nameEl.addEventListener('click', () => showDiff(workDir, ch.path));
             itemEl.appendChild(nameEl);
 
-            const diffBtn = document.createElement('button');
-            diffBtn.className = 'git-file-btn';
-            diffBtn.textContent = '⤢';
-            diffBtn.title = 'View diff';
+            const diffBtn = iconButton('file-diff', 'View diff', 'git-file-btn');
             diffBtn.addEventListener('click', () => showDiff(workDir, ch.path));
             itemEl.appendChild(diffBtn);
 
-            const stageBtn = document.createElement('button');
-            stageBtn.className = 'git-file-btn' + (ch.staged ? ' stage-on' : '');
-            stageBtn.textContent = ch.staged ? '−' : '＋';
-            stageBtn.title = ch.staged ? 'Unstage' : 'Stage';
+            const stageBtn = iconButton(ch.staged ? 'minus' : 'plus', ch.staged ? 'Unstage' : 'Stage',
+                'git-file-btn' + (ch.staged ? ' stage-on' : ''));
             stageBtn.addEventListener('click', () => gitStagePath(workDir, ch.path, ch.staged));
             itemEl.appendChild(stageBtn);
 
@@ -828,7 +818,7 @@ function createGitLogItem(workDir, c) {
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'git-log-action-btn git-log-copy-btn';
-    copyBtn.innerHTML = COPY_ICON_SVG;
+    setIcon(copyBtn, 'copy', 14);
     copyBtn.title = `Copy commit hash (${c.shortHash})`;
     copyBtn.setAttribute('aria-label', `Copy commit hash ${c.shortHash}`);
     let copyResetTimer = null;
@@ -841,11 +831,11 @@ function createGitLogItem(workDir, c) {
         }
         showToast(`Copied ${c.shortHash}`, 'success');
         copyBtn.classList.add('is-copied');
-        copyBtn.innerHTML = CHECK_ICON_SVG;
+        setIcon(copyBtn, 'check', 14);
         if (copyResetTimer) clearTimeout(copyResetTimer);
         copyResetTimer = setTimeout(() => {
             copyBtn.classList.remove('is-copied');
-            copyBtn.innerHTML = COPY_ICON_SVG;
+            setIcon(copyBtn, 'copy', 14);
             copyResetTimer = null;
         }, 1200);
     });
@@ -854,7 +844,7 @@ function createGitLogItem(workDir, c) {
     const flagBtn = document.createElement('button');
     flagBtn.type = 'button';
     flagBtn.className = 'git-log-action-btn git-log-flag-btn' + (isFlagged ? ' is-flagged' : '');
-    flagBtn.innerHTML = FLAG_ICON_SVG;
+    setIcon(flagBtn, 'flag', 14);
     flagBtn.title = isFlagged ? 'Remove flag' : 'Flag commit';
     flagBtn.setAttribute('aria-pressed', isFlagged ? 'true' : 'false');
     flagBtn.setAttribute('aria-label', flagBtn.title);

@@ -7,7 +7,7 @@ export default defineConfig({
         rollupOptions: {
             output: {
                 manualChunks: {
-                    xterm: ['@xterm/xterm', '@xterm/addon-webgl'],
+                    xterm: ['@xterm/xterm', '@xterm/addon-webgl', '@xterm/addon-unicode11', '@xterm/addon-search'],
                     quill: ['quill']
                 }
             }

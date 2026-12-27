@@ -12,7 +12,7 @@
         <aside id="sidebar" class="sidebar">
             <div class="sidebar-header">
                 <div class="brand">
-                    <span class="brand-icon">⚡</span>
+                    <span class="brand-icon" data-icon="zap" data-icon-size="18"></span>
                     <span class="brand-name">pmux</span>
                 </div>
                 <button id="btn-shutdown-server" class="btn-shutdown" title="Shutdown pmux server">SHUTDOWN</button>
@@ -22,12 +22,12 @@
             <div id="section-profiles" class="sidebar-section">
                 <div id="header-profiles" class="sidebar-section-header collapsible" title="Toggle Profiles">
                     <div class="sidebar-section-title-wrapper">
-                        <span class="chevron-icon">▼</span>
+                        <span class="chevron-icon" data-icon="chevron-down" data-icon-size="14"></span>
                         <span class="sidebar-section-title">PROFILES</span>
                     </div>
                     <div class="header-actions">
-                        <button id="btn-add-folder" class="icon-btn-small" title="Add Folder">📁</button>
-                        <button id="btn-add-profile" class="icon-btn-small" title="Add Profile">➕</button>
+                        <button id="btn-add-folder" class="icon-btn-small" title="Add Folder" data-icon="folder-plus"></button>
+                        <button id="btn-add-profile" class="icon-btn-small" title="Add Profile" data-icon="plus"></button>
                     </div>
                 </div>
                 <ul id="profile-list" class="profile-list"></ul>
@@ -37,7 +37,7 @@
             <div id="section-sessions" class="sidebar-section flex-grow">
                 <div id="header-sessions" class="sidebar-section-header collapsible" title="Toggle Active Sessions">
                     <div class="sidebar-section-title-wrapper">
-                        <span class="chevron-icon">▼</span>
+                        <span class="chevron-icon" data-icon="chevron-down" data-icon-size="14"></span>
                         <span class="sidebar-section-title">ACTIVE SESSIONS</span>
                     </div>
                 </div>
@@ -51,33 +51,29 @@
             <!-- Top Controls Toolbar -->
             <header class="top-bar">
                 <div class="top-bar-left">
-                    <button id="btn-toggle-sidebar-top" class="icon-btn toolbar-toggle-btn" title="Toggle Sidebar">◀</button>
+                    <button id="btn-toggle-sidebar-top" class="icon-btn toolbar-toggle-btn" title="Toggle Sidebar" data-icon="panel-left"></button>
                     <div class="session-info">
                         <div id="active-session-title" class="session-title" contenteditable="false" spellcheck="false" title="Click to edit session name">No Active Session</div>
-                        <button id="btn-rename-session" class="icon-btn-small hidden" title="Rename Active Session">✏️</button>
-                        <button id="btn-open-work-folder" class="icon-btn-small hidden" title="Open Work Folder">📁</button>
-                        <button id="btn-refresh-session-panes" class="icon-btn-small hidden" title="Refresh Session Panes">🔄</button>
+                        <button id="btn-rename-session" class="icon-btn-small hidden" title="Rename Active Session" data-icon="pencil" data-icon-size="14"></button>
+                        <button id="btn-open-work-folder" class="icon-btn-small hidden" title="Open Work Folder" data-icon="folder-open" data-icon-size="14"></button>
+                        <button id="btn-refresh-session-panes" class="icon-btn-small hidden" title="Refresh Session Panes" data-icon="refresh-cw" data-icon-size="14"></button>
                     </div>
                 </div>
                 <div class="toolbar-actions">
-                    <button id="btn-split-v" class="btn btn-secondary" title="Split Vertical (Side-by-side)">
-                        <img src="./src/assets/images/split-vertical.svg" class="btn-icon" alt="">
-                    </button>
-                    <button id="btn-split-h" class="btn btn-secondary" title="Split Horizontal (Top-down)">
-                        <img src="./src/assets/images/split-horizontal.svg" class="btn-icon" alt="">
-                    </button>
-                    <button id="btn-toggle-hidden-panes" class="btn btn-outline" title="Hidden Panes (show/hide list)">
-                        <span>▣ Hidden</span>
+                    <button id="btn-split-v" class="btn btn-secondary" title="Split Right" data-icon="columns-2"></button>
+                    <button id="btn-split-h" class="btn btn-secondary" title="Split Down" data-icon="rows-2"></button>
+                    <button id="btn-toggle-hidden-panes" class="btn btn-outline" title="Hidden Panes" data-icon="eye-off">
+                        <span>Hidden</span>
                         <span id="hidden-btn-badge" class="git-btn-badge hidden">0</span>
                     </button>
-                    <button id="btn-toggle-todo" class="btn btn-outline" title="Toggle Todo List">
-                        <span>☑ Todo</span>
+                    <button id="btn-toggle-todo" class="btn btn-outline" title="Todo List" data-icon="list-todo">
+                        <span>Todo</span>
                     </button>
-                    <button id="btn-toggle-note" class="btn btn-outline" title="Toggle Notes">
-                        <span>📝 Notes</span>
+                    <button id="btn-toggle-note" class="btn btn-outline" title="Notes" data-icon="notebook-pen">
+                        <span>Notes</span>
                     </button>
-                    <button id="btn-toggle-git" class="btn btn-outline" title="Toggle Git Status Panel">
-                        <span>🌿 Git</span>
+                    <button id="btn-toggle-git" class="btn btn-outline" title="Git Panel" data-icon="git-branch">
+                        <span>Git</span>
                         <span id="git-btn-badge" class="git-btn-badge hidden">0</span>
                     </button>
                 </div>
@@ -90,7 +86,7 @@
             <div id="terminal-container" class="terminal-workspace">
                 <div id="empty-state" class="empty-state">
                     <h2>Welcome to pmux</h2>
-                    <p>Select a profile from the left sidebar, or click the <strong>➕</strong> button to create a new profile to get started.</p>
+                    <p>Select a profile from the left sidebar, or click <strong>Add Profile</strong> to create a new profile to get started.</p>
                 </div>
             </div>
         </main>
@@ -104,26 +100,27 @@
             </div>
             <div class="panel-header">
                 <div class="panel-title">
-                    <span>🌿 Git Repository Status</span>
+                    <span data-icon="git-branch"></span>
+                    <span>Git Repository Status</span>
                     <span id="git-branch-badge" class="badge">main</span>
                 </div>
                 <div class="panel-header-actions">
-                    <button id="btn-git-refresh" class="icon-btn" title="Refresh Git Status">🔄</button>
-                    <button id="btn-close-git" class="icon-btn" title="Close Panel">✖</button>
+                    <button id="btn-git-refresh" class="icon-btn" title="Refresh Git Status" data-icon="refresh-cw"></button>
+                    <button id="btn-close-git" class="icon-btn" title="Close Panel" data-icon="x"></button>
                 </div>
             </div>
             <div class="git-panel-body">
                 <div class="git-toolbar">
                     <select id="git-branch-select" class="git-branch-select" title="Switch branch"></select>
                     <div class="git-op-buttons">
-                        <button id="btn-git-fetch" class="btn btn-sm" title="Fetch from remote">⬇ Fetch</button>
-                        <button id="btn-git-pull" class="btn btn-sm" title="Pull from remote">⤓ Pull</button>
-                        <button id="btn-git-push" class="btn btn-sm" title="Push to remote">⤒ Push</button>
+                        <button id="btn-git-fetch" class="btn btn-sm" title="Fetch from remote" data-icon="cloud-download" data-icon-size="14">Fetch</button>
+                        <button id="btn-git-pull" class="btn btn-sm" title="Pull from remote" data-icon="arrow-down-to-line" data-icon-size="14">Pull</button>
+                        <button id="btn-git-push" class="btn btn-sm" title="Push to remote" data-icon="arrow-up-from-line" data-icon-size="14">Push</button>
                     </div>
                 </div>
                 <div class="git-commit-box">
                     <div class="git-commit-row">
-                        <button id="btn-git-stage-all" class="btn btn-sm" title="Stage all changes">＋ Stage All</button>
+                        <button id="btn-git-stage-all" class="btn btn-sm" title="Stage all changes" data-icon="plus" data-icon-size="14">Stage All</button>
                         <span class="git-commit-hint" id="git-staged-count">0 staged</span>
                     </div>
                     <div class="git-commit-row">
@@ -166,15 +163,15 @@
     <div id="todo-modal" class="modal hidden">
         <div class="modal-content modal-lg">
             <div class="modal-header">
-                <h3>☑ Todo List</h3>
-                <button id="btn-close-todo" class="icon-btn" title="Close Todo List">✖</button>
+                <h3 data-icon="list-todo">Todo List</h3>
+                <button id="btn-close-todo" class="icon-btn" title="Close Todo List" data-icon="x"></button>
             </div>
             <div class="modal-body todo-modal-body">
                 <div id="todo-list" class="todo-list"></div>
             </div>
             <div class="modal-footer">
-                <button id="btn-delete-all-todo" class="btn btn-secondary" title="Delete all todos">🗑 Delete All</button>
-                <button id="btn-add-todo" class="btn btn-primary">➕ Add</button>
+                <button id="btn-delete-all-todo" class="btn btn-secondary" title="Delete all todos" data-icon="trash-2">Delete All</button>
+                <button id="btn-add-todo" class="btn btn-primary" data-icon="plus">Add</button>
             </div>
         </div>
     </div>
@@ -183,13 +180,13 @@
     <div id="note-modal" class="modal hidden">
         <div class="modal-content modal-lg">
             <div class="modal-header">
-                <h3>📝 Notes</h3>
-                <button id="btn-close-note" class="icon-btn" title="Close Notes">✖</button>
+                <h3 data-icon="notebook-pen">Notes</h3>
+                <button id="btn-close-note" class="icon-btn" title="Close Notes" data-icon="x"></button>
             </div>
             <div class="modal-body note-modal-body">
                 <div class="note-layout">
                     <div class="note-list-panel">
-                        <button id="btn-note-add" class="btn btn-primary note-add-btn">➕ New Note</button>
+                        <button id="btn-note-add" class="btn btn-primary note-add-btn" data-icon="plus">New Note</button>
                         <div id="note-list" class="note-list"></div>
                     </div>
                     <div class="note-editor">
@@ -254,7 +251,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3 id="modal-title">Create New Profile</h3>
-                <button id="btn-close-modal" class="icon-btn">✖</button>
+                <button id="btn-close-modal" class="icon-btn" title="Close" data-icon="x"></button>
             </div>
             <div class="modal-body">
                 <div class="form-group">
@@ -265,7 +262,7 @@
                     <label for="prof-cmd">Command Path</label>
                     <div class="input-with-btn">
                         <input type="text" id="prof-cmd" placeholder="e.g. C:\msys64\msys2_shell.cmd" />
-                        <button id="btn-browse-cmd" class="btn btn-secondary btn-browse" type="button" title="Browse Executable">📁 Browse</button>
+                        <button id="btn-browse-cmd" class="btn btn-secondary btn-browse" type="button" title="Browse Executable" data-icon="folder-open">Browse</button>
                     </div>
                 </div>
                 <div class="form-group">
@@ -276,7 +273,7 @@
                     <label for="prof-dir">Working Directory (Optional)</label>
                     <div class="input-with-btn">
                         <input type="text" id="prof-dir" placeholder="e.g D:\Project\pmux" />
-                        <button id="btn-browse-dir" class="btn btn-secondary btn-browse" type="button" title="Browse Directory">📁 Browse</button>
+                        <button id="btn-browse-dir" class="btn btn-secondary btn-browse" type="button" title="Browse Directory" data-icon="folder-open">Browse</button>
                     </div>
                 </div>
                 <div class="preset-section">
@@ -314,7 +311,7 @@
         <div class="modal-content modal-sm">
             <div class="modal-header">
                 <h3 id="shutdown-modal-title">Shutdown Server</h3>
-                <button id="btn-close-shutdown-modal" class="icon-btn">✖</button>
+                <button id="btn-close-shutdown-modal" class="icon-btn" title="Close" data-icon="x"></button>
             </div>
             <div class="modal-body">
                 <p class="shutdown-warning-text">
@@ -336,26 +333,26 @@
     <div id="ssh-modal" class="modal hidden">
         <div class="modal-content modal-lg">
             <div class="modal-header">
-                <h3>SSH Manager</h3>
-                <button id="btn-close-ssh-modal" class="icon-btn">✖</button>
+                <h3 data-icon="server">SSH Manager</h3>
+                <button id="btn-close-ssh-modal" class="icon-btn" title="Close" data-icon="x"></button>
             </div>
             <div class="modal-body">
                 <div class="form-group">
                     <label for="ssh-client-path">SSH Client Path</label>
                     <div class="input-with-btn">
                         <input type="text" id="ssh-client-path" placeholder="C:\Windows\System32\OpenSSH\ssh.exe" />
-                        <button id="btn-browse-ssh-client" class="btn btn-secondary btn-browse" type="button" title="Browse Executable">📁 Browse</button>
+                        <button id="btn-browse-ssh-client" class="btn btn-secondary btn-browse" type="button" title="Browse Executable" data-icon="folder-open">Browse</button>
                     </div>
                 </div>
                 <div class="ssh-address-header">
                     <span class="sidebar-section-title">ADDRESS BOOK</span>
-                    <button id="btn-add-ssh-address" class="btn btn-secondary btn-sm">➕ Add Address</button>
+                    <button id="btn-add-ssh-address" class="btn btn-secondary btn-sm" data-icon="plus" data-icon-size="14">Add Address</button>
                 </div>
                 <div id="ssh-address-list" class="ssh-address-list"></div>
             </div>
             <div class="modal-footer">
-                <button id="btn-import-ssh" class="btn btn-secondary">Import</button>
-                <button id="btn-export-ssh" class="btn btn-secondary">Export</button>
+                <button id="btn-import-ssh" class="btn btn-secondary" data-icon="download">Import</button>
+                <button id="btn-export-ssh" class="btn btn-secondary" data-icon="upload">Export</button>
             </div>
         </div>
     </div>
@@ -365,7 +362,7 @@
         <div class="modal-content modal-sm">
             <div class="modal-header">
                 <h3 id="ssh-address-modal-title">Add Address</h3>
-                <button id="btn-close-ssh-address-modal" class="icon-btn">✖</button>
+                <button id="btn-close-ssh-address-modal" class="icon-btn" title="Close" data-icon="x"></button>
             </div>
             <div class="modal-body">
                 <div class="form-group">
@@ -397,7 +394,7 @@
         <div class="modal-content modal-sm">
             <div class="modal-header">
                 <h3 id="ssh-pass-title">Export Password</h3>
-                <button id="btn-close-ssh-pass-modal" class="icon-btn">✖</button>
+                <button id="btn-close-ssh-pass-modal" class="icon-btn" title="Close" data-icon="x"></button>
             </div>
             <div class="modal-body">
                 <p id="ssh-pass-message" class="ssh-pass-message">Enter a password to encrypt the export file.</p>
@@ -420,7 +417,7 @@
         <div class="modal-content">
             <div class="modal-header git-diff-title">
                 <h3 id="git-diff-path" class="git-diff-path"></h3>
-                <button id="btn-close-diff" class="icon-btn" title="Close Diff">✖</button>
+                <button id="btn-close-diff" class="icon-btn" title="Close Diff" data-icon="x"></button>
             </div>
             <div class="modal-body git-diff-body">
                 <pre id="git-diff-content" class="git-diff-content"></pre>
@@ -436,7 +433,7 @@
         <div class="modal-content">
             <div class="modal-header git-diff-title">
                 <h3 id="git-commit-path" class="git-diff-path"></h3>
-                <button id="btn-close-commit" class="icon-btn" title="Close Commit">✖</button>
+                <button id="btn-close-commit" class="icon-btn" title="Close Commit" data-icon="x"></button>
             </div>
             <div class="git-commit-body">
                 <div id="git-commit-meta" class="git-commit-meta"></div>

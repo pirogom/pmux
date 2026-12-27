@@ -1,4 +1,5 @@
 import { state } from './state.js';
+import { hydrateIcons } from './icons.js';
 import { initUiEvents } from './ui.js';
 import { connectGlobalEventsWS } from './events.js';
 import { refreshConfigAndProfiles, initProfileEvents } from './profiles.js';
@@ -12,6 +13,7 @@ import { startGitPollTimer, initGitEvents } from './git.js';
 let isAppInitialized = false;
 
 window.addEventListener('DOMContentLoaded', async () => {
+    hydrateIcons();
     initUiEvents();
     initWorkspaceEvents();
     initProfileEvents();

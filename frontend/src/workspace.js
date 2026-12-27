@@ -11,6 +11,7 @@ import {
 import { dom, addClick } from './dom.js';
 import { apiGet, apiPost, serverWsUrl } from './api.js';
 import { showToast, showConfirm, fallbackCopyTextToClipboard } from './ui.js';
+import { icon, iconButton } from './icons.js';
 import { reflowAllPanes, applyViewportClip, sendViewportResize, measureViewport } from './viewport.js';
 import { closeTodoModal } from './todo.js';
 import { forceGitStatusRefresh, openWorkFolder } from './git.js';
@@ -96,11 +97,9 @@ export function renderSessionList() {
         // Build the row with DOM APIs: session names are user-controlled and
         // may be set by another client, so they must never be parsed as HTML.
         const label = document.createElement('span');
-        label.textContent = `💻 ${sess.name}`;
-        const delBtn = document.createElement('button');
-        delBtn.className = 'icon-btn-small del-btn';
-        delBtn.title = 'Close Session';
-        delBtn.textContent = '✖';
+        label.textContent = sess.name;
+        const delBtn = iconButton('x', 'Close Session', 'icon-btn-small del-btn');
+        li.appendChild(icon('terminal', 14));
         li.appendChild(label);
         li.appendChild(delBtn);
         if (state.activeSession && state.activeSession.id === sess.id) {
@@ -712,7 +711,7 @@ export function hidePane(paneId) {
     }
 
     rerenderActiveLayout();
-    showToast('Pane hidden — restore it from the ▣ Hidden button in the toolbar.', 'info');
+    showToast('Pane hidden — restore it from the Hidden button in the toolbar.', 'info');
 }
 
 function restorePane(paneId) {
@@ -773,7 +772,7 @@ function createAllPanesHiddenPlaceholder(sess) {
 
 // --- Hidden Panes Toolbar Dropdown ---
 //
-// The top toolbar "▣ Hidden" button carries a count badge and opens a small
+// The top toolbar "Hidden" button carries a count badge and opens a small
 // dropdown listing the hidden panes of the active session, so restoring them
 // never covers terminal content (the previous bottom bar did).
 
@@ -1546,7 +1545,6 @@ export function initWorkspaceEvents() {
         btnToggleTop.addEventListener('click', () => {
             sidebarEl.classList.toggle('collapsed');
             const isCollapsed = sidebarEl.classList.contains('collapsed');
-            btnToggleTop.textContent = isCollapsed ? '▶' : '◀';
             if (!isCollapsed) {
                 const savedWidth = localStorage.getItem('pmux_sidebar_width');
                 if (savedWidth) {

@@ -1,6 +1,6 @@
-import sshWhiteIcon from './assets/images/ssh-white.svg';
 import { state, getActiveTab, findTabByPane, layoutLeafIds } from './state.js';
 import { showToast, showConfirm } from './ui.js';
+import { icon, iconButton } from './icons.js';
 import { openSSHManager } from './ssh.js';
 import {
     setActivePane, hidePane, closePane, swapPanes, splitCurrentPane,
@@ -79,12 +79,8 @@ export function updatePaneTitle(paneId) {
     el.title = sess.panes[paneId].workDir || el.textContent;
 }
 
-function headerButton(text, title, onClick) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'pane-btn';
-    btn.title = title;
-    btn.textContent = text;
+function headerButton(iconName, title, onClick) {
+    const btn = iconButton(iconName, title, 'pane-btn');
     btn.addEventListener('click', (e) => {
         e.stopPropagation();
         onClick(btn);
@@ -112,21 +108,16 @@ export function createPaneHeader(paneEl, sess, paneId, zoomed) {
 
     const buttons = document.createElement('span');
     buttons.className = 'pane-buttons';
-    const ssh = headerButton('', 'SSH Manager', () => openSSHManager(sess.id, paneId));
-    const sshImg = document.createElement('img');
-    sshImg.src = sshWhiteIcon;
-    sshImg.alt = 'SSH';
-    ssh.appendChild(sshImg);
-    buttons.appendChild(ssh);
-    const zoom = headerButton(zoomed ? '🗗' : '⤢', `${zoomed ? 'Unzoom' : 'Zoom'} (Ctrl + Shift + Enter)`, () => toggleZoom(paneId));
+    buttons.appendChild(headerButton('server', 'SSH Manager', () => openSSHManager(sess.id, paneId)));
+    const zoom = headerButton(zoomed ? 'minimize-2' : 'maximize-2', `${zoomed ? 'Unzoom' : 'Zoom'} (Ctrl + Shift + Enter)`, () => toggleZoom(paneId));
     zoom.classList.toggle('on', zoomed);
     buttons.appendChild(zoom);
-    buttons.appendChild(headerButton('➖', 'Hide Pane', () => hidePane(paneId)));
-    buttons.appendChild(headerButton('⋯', 'Pane Menu', (btn) => {
+    buttons.appendChild(headerButton('eye-off', 'Hide Pane', () => hidePane(paneId)));
+    buttons.appendChild(headerButton('ellipsis', 'Pane Menu', (btn) => {
         const r = btn.getBoundingClientRect();
         openPaneMenu(paneId, r.left, r.bottom + 4);
     }));
-    const close = headerButton('✖', 'Close Terminal', () => confirmClose(sess.id, paneId));
+    const close = headerButton('x', 'Close Terminal', () => confirmClose(sess.id, paneId));
     close.classList.add('pane-btn-close');
     buttons.appendChild(close);
     header.appendChild(buttons);
@@ -227,10 +218,11 @@ export function openPaneMenu(paneId, x, y) {
         el.textContent = text;
         menu.appendChild(el);
     };
-    const item = (text, onClick, tag) => {
+    const item = (iconName, text, onClick, tag) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'move-pane-menu-item';
+        if (iconName) btn.appendChild(icon(iconName, 14));
         if (tag) {
             const tagEl = document.createElement('span');
             tagEl.className = 'move-pane-menu-pos';
@@ -252,36 +244,36 @@ export function openPaneMenu(paneId, x, y) {
         splitCurrentPane(direction);
     };
 
-    item(zoomedPaneId(sess, tab) ? 'Unzoom' : 'Zoom', () => toggleZoom(paneId));
-    item('Split right', () => split('vertical'));
-    item('Split down', () => split('horizontal'));
-    item('Hide', () => hidePane(paneId));
-    item('SSH Manager', () => openSSHManager(sess.id, paneId));
-    item('Close', () => confirmClose(sess.id, paneId));
+    item(zoomedPaneId(sess, tab) ? 'minimize-2' : 'maximize-2', zoomedPaneId(sess, tab) ? 'Unzoom' : 'Zoom', () => toggleZoom(paneId));
+    item('columns-2', 'Split right', () => split('vertical'));
+    item('rows-2', 'Split down', () => split('horizontal'));
+    item('eye-off', 'Hide', () => hidePane(paneId));
+    item('server', 'SSH Manager', () => openSSHManager(sess.id, paneId));
+    item('x', 'Close', () => confirmClose(sess.id, paneId));
 
     const positions = positionLabels(tab);
     const others = layoutLeafIds(tab.layout)
         .filter(id => id !== paneId && sess.panes[id] && !isPaneHidden(sess.id, id));
     if (others.length > 0) {
         header('Swap with:');
-        others.forEach(id => item(describePane(sess.panes[id]), () => swapPanes(paneId, id), positions.get(id)));
+        others.forEach(id => item('arrow-left-right', describePane(sess.panes[id]), () => swapPanes(paneId, id), positions.get(id)));
     }
 
     // Other tabs, and a new one unless the pane is already alone in its tab.
     const tabTargets = sess.tabs
-        .map((t, i) => ({ id: t.id, label: tabLabel(t, i) }))
+        .map((t, i) => ({ id: t.id, icon: 'app-window', label: tabLabel(t, i) }))
         .filter(t => t.id !== findTabByPane(sess, paneId)?.id);
-    if (layoutLeafIds(tab.layout).length > 1) tabTargets.push({ id: '', label: '➕ New tab' });
+    if (layoutLeafIds(tab.layout).length > 1) tabTargets.push({ id: '', icon: 'plus', label: 'New tab' });
     if (tabTargets.length > 0) {
         header('Move to tab:');
-        tabTargets.forEach(t => item(t.label, () => movePaneToTab(paneId, t.id)));
+        tabTargets.forEach(t => item(t.icon, t.label, () => movePaneToTab(paneId, t.id)));
     }
 
     header('Move focus with:');
-    NAV_MODES.forEach(mode => item(mode.label, () => {
+    NAV_MODES.forEach(mode => item(navMode() === mode.id ? 'check' : 'circle', mode.label, () => {
         localStorage.setItem(NAV_KEY, mode.id);
         showToast(`Pane focus keys: ${mode.label}`, 'info');
-    }, navMode() === mode.id ? '✔' : ' '));
+    }));
 
     // Keep the menu inside the window.
     document.body.appendChild(menu);

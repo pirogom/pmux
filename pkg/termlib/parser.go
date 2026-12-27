@@ -88,6 +88,17 @@ func (p *Parser) ResizeSequence() []byte {
 	return []byte(fmt.Sprintf("\x1b[%d;%dH", y+1, x+1))
 }
 
+// ClearHistory drops the scrollback and returns what makes xterm.js do the same.
+// While a sequence is unfinished it does nothing and returns nil.
+func (p *Parser) ClearHistory() []byte {
+	if p.state != stGround || p.utf8N > 0 {
+		return nil
+	}
+	seq := []byte("\x1b[3J")
+	_, _ = p.Write(seq)
+	return seq
+}
+
 // Write implements io.Writer, feeding data into the screen model.
 func (p *Parser) Write(data []byte) (int, error) {
 	for i := 0; i < len(data); {

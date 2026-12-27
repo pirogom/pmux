@@ -739,6 +739,60 @@ kbd {
   font-size: 0.72rem;
 }
 
+/* Terminal search */
+.search-bar {
+  position: fixed;
+  z-index: var(--z-panel);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--bg-menu);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-menu);
+}
+
+.search-bar.hidden {
+  display: none;
+}
+
+#search-input {
+  flex: 1 1 180px;
+  min-width: 60px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-bright);
+  font-size: 0.8rem;
+  outline: none;
+}
+
+#search-input:focus {
+  border-color: var(--primary);
+}
+
+.search-bar.no-match #search-input {
+  border-color: var(--danger);
+}
+
+.search-count {
+  min-width: 70px;
+  padding: 0 6px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+#confirm-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
 /* Command palette */
 .modal.palette {
   align-items: flex-start;

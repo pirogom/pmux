@@ -5,13 +5,14 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { state, getActiveTab, findTabByPane, layoutLeafIds, saveActiveTabs } from './state.js';
 import { renderTabBar, initTabEvents } from './tabs.js';
 import {
-    createPaneHeader, addPaneDropTarget, isPaneLocked,
+    createPaneHeader, addPaneDropTarget, isPaneLocked, openTerminalMenu,
     zoomedPaneId, updatePaneTitle
 } from './pane.js';
 import { dom, addClick } from './dom.js';
 import { apiGet, apiPost, serverWsUrl } from './api.js';
 import { showToast, showConfirm, makeActivatable } from './ui.js';
-import { copySelection } from './clipboard.js';
+import { copySelection, pasteText } from './clipboard.js';
+import { placeSearchBar } from './search.js';
 import { openMenu, closeMenu } from './menu.js';
 import { showStartScreen, noteRecentProfile } from './start.js';
 import { icon, iconButton } from './icons.js';
@@ -954,6 +955,15 @@ function initXtermPane(containerEl, paneData) {
     term.unicode.activeVersion = '11';
 
     term.open(termBox);
+
+    termBox.addEventListener('contextmenu', (e) => openTerminalMenu(paneData.id, e));
+    // Before xterm.js, which would paste without asking.
+    termBox.addEventListener('paste', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const text = e.clipboardData?.getData('text/plain');
+        if (text) pasteText(paneData.id, text);
+    }, true);
 
     term.onTitleChange((title) => {
         const entry = state.activePanesMap.get(paneData.id);

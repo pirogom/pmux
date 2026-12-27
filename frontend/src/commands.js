@@ -4,9 +4,10 @@ import {
     splitCurrentPane, hidePane, restoreAllPanes, getActiveHiddenPaneIds, startEditingSessionTitle,
     closeSession, toggleSidebar, redrawPanes
 } from './workspace.js';
-import { toggleZoom, neighborPaneId, focusNeighbor, confirmClose, togglePaneLock } from './pane.js';
+import { toggleZoom, neighborPaneId, focusNeighbor, confirmClose, togglePaneLock, clearScrollback } from './pane.js';
 import { createTab, closeTab, cycleTab, selectTab, renameActiveTab } from './tabs.js';
 import { copySelection, pasteClipboard, hasSelection } from './clipboard.js';
+import { openSearch } from './search.js';
 import { toggleGitPanel, openWorkFolder } from './git.js';
 import { openTodoModal } from './todo.js';
 import { openNoteModal } from './note.js';
@@ -25,6 +26,7 @@ import { openPalette } from './palette.js';
 //   hidden     not listed in the palette
 
 const pane = () => state.activeSession?.panes[state.activePaneId];
+const terminal = () => state.activePanesMap.get(state.activePaneId)?.term;
 const hasSession = () => !!state.activeSession;
 const tabs = () => state.activeSession?.tabs || [];
 const visiblePanes = () => layoutLeafIds(getActiveTab(state.activeSession)?.layout)
@@ -67,6 +69,9 @@ export const commands = [
 
     { id: 'terminal.copy', title: 'Copy selection', icon: 'copy', keys: 'Ctrl+Shift+C', isEnabled: () => hasSelection(state.activePaneId), run: () => copySelection(state.activePaneId) },
     { id: 'terminal.paste', title: 'Paste', icon: 'clipboard-paste', keys: 'Ctrl+Shift+V', isEnabled: () => !!pane(), run: () => pasteClipboard(state.activePaneId) },
+    { id: 'terminal.selectAll', title: 'Select all', icon: 'text-select', isEnabled: () => !!terminal(), run: () => terminal().selectAll() },
+    { id: 'terminal.search', title: 'Find in terminal', icon: 'search', keys: 'Ctrl+Shift+F', anywhere: true, isEnabled: () => !!terminal(), run: () => openSearch(state.activePaneId) },
+    { id: 'terminal.clearScrollback', title: 'Clear scrollback', icon: 'eraser', isEnabled: () => terminal()?.buffer.active.baseY > 0, run: () => clearScrollback(state.activePaneId) },
     { id: 'terminal.redraw', title: 'Redraw terminals', icon: 'refresh-cw', isEnabled: hasSession, run: redrawPanes },
 
     { id: 'session.rename', title: 'Rename session', icon: 'pencil', isEnabled: hasSession, run: startEditingSessionTitle },
@@ -105,6 +110,12 @@ export function setShortcutOverrides(next) {
 
 export const keysFor = id => overrides[id] ?? byId.get(id)?.keys ?? '';
 export const commandForKeys = keys => byKeys.get(keys);
+
+// menuItem builds the menu entry of a command, for the active pane.
+export function menuItem(id) {
+    const cmd = byId.get(id);
+    return { icon: cmd.icon, label: cmd.title, hint: keysFor(id), disabled: !isEnabled(cmd), run: cmd.run };
+}
 
 // withKeys appends the shortcut of a command to a tooltip.
 export function withKeys(label, id) {

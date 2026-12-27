@@ -160,6 +160,17 @@
         </aside>
     </div>
 
+    <!-- Terminal Search -->
+    <div id="search-bar" class="search-bar hidden" role="search">
+        <input id="search-input" placeholder="Find" aria-label="Find in terminal" spellcheck="false" autocomplete="off" />
+        <span id="search-count" class="search-count" aria-live="polite"></span>
+        <button class="icon-btn" data-option="caseSensitive" data-icon="case-sensitive" aria-pressed="false" title="Match case (Alt+C)" aria-label="Match case"></button>
+        <button class="icon-btn" data-option="regex" data-icon="regex" aria-pressed="false" title="Regular expression (Alt+R)" aria-label="Regular expression"></button>
+        <button id="search-previous" class="icon-btn" data-icon="arrow-up" title="Previous match (Enter)" aria-label="Previous match"></button>
+        <button id="search-next" class="icon-btn" data-icon="arrow-down" title="Next match (Shift+Enter)" aria-label="Next match"></button>
+        <button id="search-close" class="icon-btn" data-icon="x" title="Close (Esc)" aria-label="Close"></button>
+    </div>
+
     <!-- Command Palette -->
     <div id="palette" class="modal palette hidden" role="dialog" aria-modal="true" aria-label="Command palette">
         <div class="modal-content">

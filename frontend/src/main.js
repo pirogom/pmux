@@ -11,6 +11,7 @@ import { startGitPollTimer, initGitEvents } from './git.js';
 import { initCommands } from './commands.js';
 import { initKeybindings } from './keybindings.js';
 import { initPalette } from './palette.js';
+import { initSearch } from './search.js';
 
 // Initialization
 let isAppInitialized = false;
@@ -20,6 +21,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     initCommands();
     initKeybindings();
     initPalette();
+    initSearch();
     initUiEvents();
     initWorkspaceEvents();
     initProfileEvents();

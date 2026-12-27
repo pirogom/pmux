@@ -1,3 +1,4 @@
+import { placeSearchBar } from './search.js';
 import { state } from './state.js';
 
 let reflowDebounceTimer = null;
@@ -105,6 +106,7 @@ export function reflowAllPanes(forceSendResize = false, forceRedraw = false) {
         clearTimeout(reflowDebounceTimer);
     }
     reflowDebounceTimer = setTimeout(() => {
+        placeSearchBar();
         state.activePanesMap.forEach((paneObj) => {
             const { term, ws, element } = paneObj;
             try {

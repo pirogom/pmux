@@ -1,7 +1,7 @@
 import { state, getActiveTab, findTabByPane, layoutLeafIds } from './state.js';
 import { showToast, showConfirm } from './ui.js';
 import { iconButton } from './icons.js';
-import { withKeys, keysFor, navOverrides, setShortcutOverrides } from './commands.js';
+import { withKeys, keysFor, menuItem, navOverrides, setShortcutOverrides } from './commands.js';
 import { openMenu } from './menu.js';
 import { openSSHManager } from './ssh.js';
 import {
@@ -158,6 +158,30 @@ export function togglePaneLock(paneId) {
     showToast(locked
         ? `All keys now go to this pane. ${keys ? `Press ${keys}` : 'Click its lock icon'} to turn this off.`
         : 'pmux shortcuts work in this pane again.', 'info');
+}
+
+// --- Terminal Context Menu ---
+
+// openTerminalMenu shows the right-click menu. A program that uses the mouse
+// gets the click itself; Shift opens the menu there, as it selects text there.
+export function openTerminalMenu(paneId, e) {
+    e.preventDefault();
+    const { term } = state.activePanesMap.get(paneId);
+    if (term.modes.mouseTrackingMode !== 'none' && !e.shiftKey) return;
+    setActivePane(paneId);
+    openMenu([
+        menuItem('terminal.copy'), menuItem('terminal.paste'), menuItem('terminal.selectAll'),
+        { separator: true },
+        menuItem('terminal.search'), menuItem('terminal.clearScrollback'),
+        { separator: true },
+        menuItem('pane.splitRight'), menuItem('pane.splitDown')
+    ], { x: e.clientX, y: e.clientY });
+}
+
+// clearScrollback drops the pane's history in the daemon and in every window.
+export function clearScrollback(paneId) {
+    const { ws } = state.activePanesMap.get(paneId);
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'clear-scrollback' }));
 }
 
 // --- Drag & Drop ---

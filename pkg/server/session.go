@@ -242,6 +242,37 @@ func (p *Pane) resizeScreen(cols, rows int) []byte {
 	return nil
 }
 
+// broadcast queues output for every client. It must be called with p.mu held,
+// and returns the clients that are too far behind.
+func (p *Pane) broadcast(output []byte) (overflowed []*websocket.Conn) {
+	for _, cv := range p.Clients {
+		select {
+		case cv.ch <- outMsg{data: output}:
+		default:
+			overflowed = append(overflowed, cv.conn)
+		}
+	}
+	return overflowed
+}
+
+// clearScrollback drops the history of the screen model and of every client.
+// The ConPTY host keeps none.
+func (p *Pane) clearScrollback() {
+	p.mu.Lock()
+	p.screenMu.Lock()
+	var seq []byte
+	if p.parser != nil {
+		seq = p.parser.ClearHistory()
+	}
+	p.screenMu.Unlock()
+	var overflowed []*websocket.Conn
+	if seq != nil {
+		overflowed = p.broadcast(seq)
+	}
+	p.mu.Unlock()
+	closeOverflowed(overflowed)
+}
+
 // WriteInput queues terminal input for the pane. Ordering is preserved: once
 // the bounded channel is full, further chunks are appended to an overflow
 // queue (also bounded) instead of spawning a goroutine per chunk.
@@ -1116,14 +1147,7 @@ func (p *Pane) readLoop() {
 			// output silently dropped: on reconnect the client is
 			// resynchronised from the shadow screen model (scrollback +
 			// visible screen), not by replaying raw bytes.
-			var overflowed []*websocket.Conn
-			for _, cv := range p.Clients {
-				select {
-				case cv.ch <- outMsg{data: chunk}:
-				default:
-					overflowed = append(overflowed, cv.conn)
-				}
-			}
+			overflowed := p.broadcast(chunk)
 			p.mu.Unlock()
 
 			if notify {

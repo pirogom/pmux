@@ -506,3 +506,23 @@ func TestResizeKeepsCursorOnCharacter(t *testing.T) {
 		}
 	}
 }
+
+func TestClearHistory(t *testing.T) {
+	s := NewScreen(20, 3)
+	p := NewParser(s)
+	_, _ = p.Write([]byte("a\r\nb\r\nc\r\nd\r\ne\x1b[3"))
+	if p.ClearHistory() != nil {
+		t.Fatal("cleared inside an unfinished sequence")
+	}
+	_, _ = p.Write([]byte("1m"))
+	x, y := s.Cursor()
+	if string(p.ClearHistory()) != "\x1b[3J" {
+		t.Fatal("no sequence for the clients")
+	}
+	if s.main.base != 0 || len(s.main.lines) != 3 {
+		t.Fatalf("history left: base %d, %d lines", s.main.base, len(s.main.lines))
+	}
+	if cx, cy := s.Cursor(); cx != x || cy != y {
+		t.Fatalf("cursor moved to (%d,%d)", cx, cy)
+	}
+}

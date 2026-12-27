@@ -1086,6 +1086,8 @@ func (s *Server) handleWSPane(w http.ResponseWriter, r *http.Request) {
 					}
 				case "hide":
 					s.sessionMgr.HandleClientHidden(paneID, conn)
+				case "clear-scrollback":
+					pane.clearScrollback()
 				case "redraw":
 					// Explicit user-requested redraw (manual refresh): update
 					// the client's viewport first, then force a full redraw

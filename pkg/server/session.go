@@ -758,7 +758,7 @@ func (sm *SessionManager) CreateSession(profileID, name, command string, args []
 
 	// 3. Default single-pane creation
 	paneID := "pane_" + uuid.NewString()
-	ptyInst, err := conpty.New(command, args, workDir, env, cols, rows)
+	ptyInst, err := conpty.New(command, launchArgs(command, args), workDir, env, cols, rows)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create ConPTY: %w", err)
 	}
@@ -864,7 +864,7 @@ func startSaved(saved, fallback launchSpec, profileEnv []string, cols, rows int)
 		}
 		// Every pane gets its own WT_SESSION marker, matching a fresh split.
 		env := append(paneEnv(), profileEnv...)
-		ptyInst, err := conpty.New(c.command, c.args, c.workDir, env, cols, rows)
+		ptyInst, err := conpty.New(c.command, launchArgs(c.command, c.args), c.workDir, env, cols, rows)
 		if err == nil {
 			return ptyInst, c, nil
 		}
@@ -995,7 +995,7 @@ func (sm *SessionManager) spawnPaneFrom(sessionID, sourcePaneID, idPrefix, comma
 
 	paneID := idPrefix + uuid.NewString()
 
-	ptyInst, err := conpty.New(command, args, workDir, env, cols, rows)
+	ptyInst, err := conpty.New(command, launchArgs(command, args), workDir, env, cols, rows)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create ConPTY: %w", err)
 	}

@@ -196,6 +196,8 @@ The compiled executable will be located in the `build/bin/` directory.
 - **Resize**: drag a divider, or double-click it to make both sides equal. Sizes are shared by all windows and saved with the profile.
 - **Hiding Panes**: the eye button hides a pane while its process keeps running. A button with a count then appears on the top toolbar and restores it. Hiding affects only this window.
 
+> PowerShell loses track of its input line when a narrow pane, in which the prompt wrapped, becomes wider. pmux starts interactive PowerShell panes with a small script (`-NoExit -Command`) that prints the prompt again then, so the startup banner is not shown. Panes with arguments of their own such as `-Command` or `-File` are started unchanged.
+
 ### Session Tabs
 - Press **+** on the tab bar to open a new tab. It runs the same shell in the same folder as the focused pane.
 - **Switch** by clicking a tab, or with `Ctrl + Tab` / `Ctrl + Shift + Tab`. Each window chooses its own tab; the tabs themselves are shared by all clients.

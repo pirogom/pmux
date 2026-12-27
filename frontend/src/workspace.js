@@ -19,6 +19,7 @@ import { icon, iconButton } from './icons.js';
 import { reflowAllPanes, applyViewportClip, sendViewportResize, measureViewport } from './viewport.js';
 import { closeTodoModal } from './todo.js';
 import { forceGitStatusRefresh } from './git.js';
+import { initSidebar } from './sidebar.js';
 
 // --- Session Management ---
 
@@ -1386,12 +1387,6 @@ export function redrawPanes() {
     showToast('Terminals redrawn', 'info');
 }
 
-export function toggleSidebar() {
-    const sidebarEl = document.getElementById('sidebar');
-    const collapsed = sidebarEl.classList.toggle('collapsed');
-    localStorage.setItem('pmux_sidebar_collapsed', String(collapsed));
-}
-
 export function initWorkspaceEvents() {
     // Ctrl key tracking for terminal pane close button visibility/activation
     const updateCtrlState = (isCtrl) => {
@@ -1435,8 +1430,7 @@ export function initWorkspaceEvents() {
     // Panels beside the terminals change their size without a window resize.
     new ResizeObserver(() => reflowAllPanes()).observe(dom.terminalWorkspaceEl);
 
-    if (localStorage.getItem('pmux_sidebar_collapsed') === 'true') toggleSidebar();
-
+    initSidebar();
     initSidebarResizer();
     initCollapsibleSidebarSections();
     initTabEvents();

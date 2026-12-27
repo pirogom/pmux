@@ -7,7 +7,7 @@ import {
     Download, Ellipsis, Eraser, Eye, EyeOff, FileDiff, Flag, Folder, FolderOpen,
     FolderPlus, GitBranch, Highlighter, Info, Italic, Keyboard, Link, List,
     ListOrdered, ListTodo, Lock, Maximize2, Minimize2, Minus, NotebookPen, PanelLeft,
-    Pencil, Plus, Power, RefreshCw, Regex, RemoveFormatting, RotateCcw, Rows2, Search,
+    Pencil, Pin, PinOff, Plus, Power, RefreshCw, Regex, RemoveFormatting, RotateCcw, Rows2, Search,
     Server, Settings, SquareChevronRight, SquareCode, SquareTerminal, Strikethrough, Terminal,
     TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart, TextQuote,
     TextSelect, Trash2, TriangleAlert, Underline, Upload, X, Zap
@@ -26,7 +26,7 @@ const ICONS = {
     highlighter: Highlighter, info: Info, italic: Italic, keyboard: Keyboard, link: Link,
     list: List, 'list-ordered': ListOrdered, 'list-todo': ListTodo, lock: Lock,
     'maximize-2': Maximize2, 'minimize-2': Minimize2, minus: Minus, 'notebook-pen': NotebookPen,
-    'panel-left': PanelLeft, pencil: Pencil, plus: Plus, power: Power, 'refresh-cw': RefreshCw,
+    'panel-left': PanelLeft, pencil: Pencil, pin: Pin, 'pin-off': PinOff, plus: Plus, power: Power, 'refresh-cw': RefreshCw,
     regex: Regex, 'remove-formatting': RemoveFormatting, 'rotate-ccw': RotateCcw, 'rows-2': Rows2,
     search: Search, server: Server, settings: Settings, 'square-code': SquareCode,
     'square-chevron-right': SquareChevronRight, 'square-terminal': SquareTerminal, strikethrough: Strikethrough, terminal: Terminal,

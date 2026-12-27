@@ -2,8 +2,9 @@ import { state, getActiveTab, layoutLeafIds } from './state.js';
 import { showToast, openShutdownModal } from './ui.js';
 import {
     splitCurrentPane, hidePane, restoreAllPanes, getActiveHiddenPaneIds, startEditingSessionTitle,
-    closeSession, toggleSidebar, redrawPanes
+    closeSession, redrawPanes
 } from './workspace.js';
+import { toggleSidebar, toggleSidebarAutoHide } from './sidebar.js';
 import { toggleZoom, neighborPaneId, focusNeighbor, confirmClose, togglePaneLock, clearScrollback } from './pane.js';
 import { createTab, closeTab, cycleTab, selectTab, renameActiveTab } from './tabs.js';
 import { copySelection, pasteClipboard, hasSelection } from './clipboard.js';
@@ -80,6 +81,7 @@ export const commands = [
     { id: 'session.close', title: 'Close session', icon: 'x', isEnabled: hasSession, run: () => closeSession(state.activeSession.id, state.activeSession.name) },
 
     { id: 'view.sidebar', title: 'Toggle sidebar', icon: 'panel-left', run: toggleSidebar },
+    { id: 'view.sidebarAutoHide', title: 'Auto-hide sidebar (on/off)', icon: 'pin', run: toggleSidebarAutoHide },
     { id: 'view.git', title: 'Toggle Git panel', icon: 'git-branch', run: toggleGitPanel },
     { id: 'view.todo', title: 'Todo list', icon: 'list-todo', isEnabled: () => !!pane(), run: openTodoModal },
     { id: 'view.notes', title: 'Notes', icon: 'notebook-pen', isEnabled: () => !!pane(), run: openNoteModal },

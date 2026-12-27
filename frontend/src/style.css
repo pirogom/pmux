@@ -135,6 +135,7 @@ button, input, select, textarea {
   transition: width 0.2s ease, min-width 0.2s ease;
   overflow: hidden;
   white-space: nowrap;
+  position: relative;
 }
 
 .sidebar.resizing {
@@ -149,11 +150,35 @@ button, input, select, textarea {
   display: none;
 }
 
+/* Lies over the terminals while hidden or shown, so they keep their size. */
+#app.sidebar-autohide {
+  position: relative;
+}
+
+#app.sidebar-autohide .sidebar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: calc(var(--z-panel) + 1); /* above the search bar and Git panel */
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition: transform 0.2s ease, visibility 0.2s;
+}
+
+#app.sidebar-autohide .sidebar.peek {
+  transform: none;
+  visibility: visible;
+  box-shadow: var(--shadow-menu);
+}
+
 .sidebar-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
   width: 4px;
-  margin-left: -4px;
   cursor: col-resize;
-  flex-shrink: 0;
   z-index: 20;
   transition: background-color 0.15s ease;
 }
@@ -161,10 +186,6 @@ button, input, select, textarea {
 .sidebar-resizer:hover,
 .sidebar-resizer.dragging {
   background-color: var(--primary);
-}
-
-.sidebar.collapsed + .sidebar-resizer {
-  display: none;
 }
 
 body.resizing-sidebar {

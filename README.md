@@ -215,6 +215,7 @@ The compiled executable will be located in the `build/bin/` directory.
 ### 3. Sidebar Collapsible Sections
 - Click the **Sessions** or **Profiles** section headers to toggle section visibility.
 - Collapse **Profiles** to give **Sessions** maximum vertical space for long session lists.
+- **Auto-hide**: click the pin button at the top of the sidebar (or run **Auto-hide sidebar** from the command palette). The sidebar then stays hidden, appears over the terminals when the mouse touches the left edge of the window and hides again when the mouse leaves it. Click the pin again, or use **Toggle sidebar**, to dock it.
 
 ### 4. Clipboard Copy/Paste & Terminal Control Character (`^V`)
 - **Copy**: Select text and press `Ctrl + C` to copy to clipboard. (When no text is selected, `Ctrl + C` sends standard SIGINT `^C` to the active process).

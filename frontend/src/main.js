@@ -12,6 +12,7 @@ import { initCommands } from './commands.js';
 import { initKeybindings } from './keybindings.js';
 import { initPalette } from './palette.js';
 import { initSearch } from './search.js';
+import { initSettings } from './settings.js';
 
 // Initialization
 let isAppInitialized = false;
@@ -22,6 +23,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     initKeybindings();
     initPalette();
     initSearch();
+    initSettings();
     initUiEvents();
     initWorkspaceEvents();
     initProfileEvents();

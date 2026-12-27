@@ -1,6 +1,7 @@
 import { SearchAddon } from '@xterm/addon-search';
 import { state } from './state.js';
 import { hydrateIcons } from './icons.js';
+import { isLightTheme } from './settings.js';
 
 // --- Terminal Search ---
 //
@@ -11,12 +12,12 @@ const barEl = document.getElementById('search-bar');
 const inputEl = document.getElementById('search-input');
 const countEl = document.getElementById('search-count');
 
-const DECORATIONS = {
-    matchBackground: '#5a4a1e',
+const decorations = () => ({
+    matchBackground: isLightTheme() ? '#f7e3a1' : '#5a4a1e',
     matchOverviewRuler: '#d19a66',
-    activeMatchBackground: '#a8701a',
+    activeMatchBackground: isLightTheme() ? '#f2ad3d' : '#a8701a',
     activeMatchColorOverviewRuler: '#ffffff'
-};
+});
 
 let paneId = null;
 let options = { caseSensitive: false, regex: false };
@@ -46,7 +47,7 @@ function showCount(index, count) {
 // The current match is the selection, which hides its decoration. Give the
 // selection of the unfocused terminal that colour while the bar is open.
 function markCurrentMatch(term, on) {
-    term.options.theme = { ...term.options.theme, selectionInactiveBackground: on ? DECORATIONS.activeMatchBackground : undefined };
+    term.options.theme = { ...term.options.theme, selectionInactiveBackground: on ? decorations().activeMatchBackground : undefined };
 }
 
 // find moves to the next match below, or above. Both wrap around.
@@ -70,7 +71,7 @@ function find(down, incremental = false) {
         showCount(-1, 0);
         return;
     }
-    const opts = { ...options, incremental, decorations: DECORATIONS };
+    const opts = { ...options, incremental, decorations: decorations() };
     if (down) search.findNext(term, opts);
     else search.findPrevious(term, opts);
 }

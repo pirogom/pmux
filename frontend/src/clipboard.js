@@ -1,4 +1,5 @@
 import { state } from './state.js';
+import { confirmsPaste } from './settings.js';
 import { showToast, showConfirm, fallbackCopyTextToClipboard } from './ui.js';
 
 const termOf = paneId => state.activePanesMap.get(paneId)?.term;
@@ -39,7 +40,7 @@ export async function pasteText(paneId, text) {
     // Control characters could end the bracketed paste early and run commands.
     const clean = text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');
     const lines = clean.split(/\r\n|\r|\n/);
-    if (lines.length > 1 && !termOf(paneId)?.modes.bracketedPasteMode) {
+    if (lines.length > 1 && confirmsPaste() && !termOf(paneId)?.modes.bracketedPasteMode) {
         const preview = lines.slice(0, PREVIEW_LINES).join('\n') + (lines.length > PREVIEW_LINES ? '\n…' : '');
         const ok = await showConfirm('Paste several lines?',
             `Each line may run as a command as soon as it is pasted.\n\n${preview}`, { confirmLabel: 'Paste' });

@@ -536,7 +536,7 @@ func (s *Screen) repeat(n int) {
 	}
 	text := s.text(s.line().Cells[x].R)
 	// More than this only repeats what already fills the buffer.
-	for n = min(n, s.cols*(s.rows+DefaultHistory)); n > 0; n-- {
+	for n = min(n, s.cols*(s.rows+s.main.history)); n > 0; n-- {
 		for _, r := range text {
 			s.print(r)
 		}

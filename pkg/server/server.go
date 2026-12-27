@@ -43,6 +43,9 @@ func NewServer(port int) *Server {
 		eventClients: make(map[*websocket.Conn]chan []byte),
 	}
 	s.sessionMgr.SetBroadcaster(s.BroadcastEvent)
+	if cfg, err := config.LoadConfig(); err == nil {
+		s.sessionMgr.SetScrollback(cfg.UI.ScrollbackLines())
+	}
 	return s
 }
 
@@ -151,6 +154,7 @@ func (s *Server) Start() error {
 	mux.HandleFunc("POST /api/ssh/export", s.handleSSHExport)
 	mux.HandleFunc("POST /api/ssh/import", s.handleSSHImport)
 	mux.HandleFunc("POST /api/config/git-poll-interval", s.handleSaveGitPollInterval)
+	mux.HandleFunc("POST /api/config/ui", s.handleSaveUISettings)
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("POST /api/todo/load", s.handleTodoLoad)
 	mux.HandleFunc("POST /api/todo/save", s.handleTodoSave)
@@ -318,6 +322,27 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(cfg)
+}
+
+// handleSaveUISettings replaces the UI settings and tells every window.
+func (s *Server) handleSaveUISettings(w http.ResponseWriter, r *http.Request) {
+	var ui config.UISettings
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&ui); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	ui.Normalize()
+	if err := config.Update(func(cfg *config.Config) error {
+		cfg.UI = ui
+		return nil
+	}); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	s.sessionMgr.SetScrollback(ui.ScrollbackLines())
+	s.BroadcastEvent("config_updated", nil)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]bool{"success": true})
 }
 
 func (s *Server) handleSaveGitPollInterval(w http.ResponseWriter, r *http.Request) {

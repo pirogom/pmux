@@ -370,3 +370,18 @@ func mustConfigPath(t *testing.T) string {
 	}
 	return filepath.Join(dir, "config.json")
 }
+
+func TestUISettingsNormalize(t *testing.T) {
+	ui := UISettings{FontSize: 99, LineHeight: 0.2, Scrollback: 5_000_000, CursorStyle: "x", FontFamily: "Hack",
+		Shortcuts: map[string]string{"tab.new": "", "pane.zoom": strings.Repeat("a", 65)}}
+	ui.Normalize()
+	if ui.FontSize != 32 || ui.LineHeight != 1 || ui.Scrollback != 10000 || ui.CursorStyle != "" || ui.FontFamily != "Hack" {
+		t.Errorf("unexpected values: %+v", ui)
+	}
+	if keys, ok := ui.Shortcuts["tab.new"]; !ok || keys != "" || len(ui.Shortcuts) != 1 {
+		t.Errorf("unexpected shortcuts: %v", ui.Shortcuts)
+	}
+	if (UISettings{}).ScrollbackLines() != 1000 {
+		t.Error("absent scrollback is not the default")
+	}
+}

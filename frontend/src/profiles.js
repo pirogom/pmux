@@ -5,6 +5,7 @@ import { showToast, showConfirm, openModal, closeModal, makeActivatable } from '
 import { renderStartScreen } from './start.js';
 import { icon, iconButton } from './icons.js';
 import { applyGitPollInterval } from './git.js';
+import { applySavedSettings } from './settings.js';
 import { createSessionFromProfile } from './workspace.js';
 
 let editingProfileId = null;
@@ -89,6 +90,7 @@ export async function refreshConfigAndProfiles() {
             loaded = await apiGet('/api/profiles');
             try {
                 const cfg = await apiGet('/api/config');
+                if (cfg) applySavedSettings(cfg.ui);
                 if (cfg && cfg.gitPollInterval) {
                     applyGitPollInterval(cfg.gitPollInterval);
                 }
@@ -115,6 +117,7 @@ export async function refreshConfigAndProfiles() {
                 if (window.go.main.App.GetConfig) {
                     const cfg = await window.go.main.App.GetConfig();
                     if (cfg) {
+                        applySavedSettings(cfg.ui);
                         if (cfg.gitPollInterval) {
                             applyGitPollInterval(cfg.gitPollInterval);
                         }

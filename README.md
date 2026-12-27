@@ -22,7 +22,7 @@
 - **Collapsible Accordion Sidebar UI**: Collapse or expand the **ACTIVE SESSIONS** and **PROFILES** sidebar sections with persistent `localStorage` states. When PROFILES is collapsed, the ACTIVE SESSIONS list dynamically expands to utilize all remaining vertical space.
 - **Integrated Git Dashboard (pure Go, no system git required)**: Detects the working directory of the active terminal pane and shows branch status, uncommitted files (with staging state), and commit history — with staging/unstaging, commits, Fetch/Pull/Push, branch switching, and per-file diff previews. Diff previews and commit details open in a **separate popup window** with **line-level syntax highlighting** (added/removed/hunk lines are color-coded).
 - **SSH Address Book & Quick Connect**: A per-pane extension toolbar (in the pane header) provides one-click SSH connections through your configured SSH client. The encrypted address book (stored in `~/.pmux/ssh.conf`) supports password-protected Export/Import for migrating data between machines.
-- **Per-Workdir Notes with Rich Text Editing**: Open the Notes popup (📝 button in the top toolbar) to jot down memos scoped to the active pane's working directory. Each workdir keeps its own list of multiple notes (stored as JSON under `~/.pmux/note/`), with a default note that is always present. The Quill-based WYSIWYG toolbar provides font size, headings, bold/italic/underline/strikethrough, text & background colors, ordered/bullet lists, alignment, blockquote, code blocks, links, and format clearing. Notes auto-save while you type.
+- **Per-Workdir Notes with Rich Text Editing**: Open the Notes popup (notebook button in the top toolbar) to jot down memos scoped to the active pane's working directory. Each workdir keeps its own list of multiple notes (stored as JSON under `~/.pmux/note/`), with a default note that is always present. The Quill-based WYSIWYG toolbar provides font size, headings, bold/italic/underline/strikethrough, text & background colors, ordered/bullet lists, alignment, blockquote, code blocks, links, and format clearing. Notes auto-save while you type.
 
 ---
 
@@ -32,7 +32,7 @@
 > **Git Prerequisites & Purpose**
 > - The built-in Git integration is **pure Go ([go-git](https://github.com/go-git/go-git)) based** — no system `git` executable is required.
 > - The Git sidebar supports **change inspection, staging/unstaging, commits, Fetch/Pull/Push, commit history, branch switching, and per-file diff previews**.
-> - Diff previews and commit details are rendered in a **popup viewer** (close with `✖`, `Esc`, or by clicking the backdrop) with **line-level syntax highlighting** — added lines, removed lines, hunk headers, and file metadata are color-coded for readability.
+> - Diff previews and commit details are rendered in a **popup viewer** (close with its X, `Esc`, or by clicking the backdrop) with **line-level syntax highlighting** — added lines, removed lines, hunk headers, and file metadata are color-coded for readability.
 > - Clicking a **commit hash** in the History list opens the commit detail popup showing the full commit metadata (hash, author, date, message) together with its complete diff.
 > - The **Refresh Interval** selector (1–10s) controls how often the git panel auto-refreshes; the chosen value is **persisted** in the config and restored on the next launch, and is **synchronized across all connected clients** in real time.
 > - push/pull reuses credentials already present on your system: **SSH remotes** use the OpenSSH Authentication Agent or `~/.ssh` keys (with `known_hosts` verification); **HTTPS remotes** use Windows Credential Manager (Git Credential Manager) or a `~/.git-credentials` file. When no credentials are found, the panel explains how to fix it.
@@ -187,46 +187,66 @@ The compiled executable will be located in the `build/bin/` directory.
 ## 📖 Usage Guide
 
 ### 1. Splitting, Hiding & Closing Terminals
-- Click the **Split Horizontal** or **Split Vertical** buttons on the top workspace action bar to split the currently focused pane.
+- Click the **Split right** or **Split down** button on the top toolbar, or press `Alt + Shift + =` / `Alt + Shift + -`, to split the focused pane.
 - Drag the splitter dividers to adjust pane proportions dynamically.
-- **Pane header**: every pane has a title bar (working folder and the program's title). Hover it, or hold `Ctrl`, to show its buttons: SSH, zoom, hide, **⋯** (menu) and ✖ (close). Right-click the header for the same menu.
-- **Zoom**: the ⤢ button, a double-click on the header or `Ctrl + Shift + Enter` makes one pane fill the tab; repeat to restore.
-- **Move focus**: `Alt + Arrow` jumps to the neighbouring pane. The key is only taken when a pane exists in that direction; choose `Ctrl + Alt + Arrow` or turn it off from the pane menu.
+- **Pane header**: every pane has a title bar (working folder and the program's title). Hover it, or hold `Ctrl`, to show its buttons: SSH, zoom, hide, menu and close. Right-click the header for the same menu.
+- **Zoom**: the zoom button, a double-click on the header or `Ctrl + Shift + Enter` makes one pane fill the tab; repeat to restore.
+- **Move focus**: `Alt + Arrow` jumps to the neighbouring pane. The key is only taken when a pane exists in that direction; change or remove it in **Settings**.
 - **Move and swap**: drag a header onto another pane's edge to split it on that side, onto its center to swap, or onto a tab (or **+**) to move it there.
 - **Resize**: drag a divider, or double-click it to make both sides equal. Sizes are shared by all windows and saved with the profile.
-- **Hiding Panes**: **➖** hides a pane while its process keeps running. The **▣ Hidden** button on the top toolbar shows a badge and restores it. Hiding affects only this window.
+- **Hiding Panes**: the eye button hides a pane while its process keeps running. A button with a count then appears on the top toolbar and restores it. Hiding affects only this window.
 
 ### Session Tabs
 - Press **+** on the tab bar to open a new tab. It runs the same shell in the same folder as the focused pane.
 - **Switch** by clicking a tab, or with `Ctrl + Tab` / `Ctrl + Shift + Tab`. Each window chooses its own tab; the tabs themselves are shared by all clients.
-- **Rename** with a double-click (an empty name restores `Tab N`), **reorder** by dragging, and **close** with ✖ (this terminates every terminal in the tab).
+- **Rename** with a double-click (an empty name restores `Tab N`), **reorder** by dragging, and **close** with its X or a middle click (this terminates every terminal in the tab).
 - **Move a pane**: drag its header onto a tab, or pick **Move to tab** in the pane menu. The process keeps running.
 - A dot marks a tab with new output (orange for a terminal bell) since you last looked.
 - Tabs, their names and layouts are saved to the profile and restored on the next launch.
 - After upgrading pmux, restart the background daemon (`pmux --stop`, which closes all running sessions) to enable tabs and saved pane sizes.
 
 ### 2. Profile Management
-- Click **➕ Add Profile** in the left sidebar to save reusable environment profiles (Command, Arguments, Working Directory).
+- Click **+** next to **Profiles** in the left sidebar to save reusable environment profiles (Command, Arguments, Working Directory).
 - Launching a profile automatically recreates its saved split pane blueprint.
-- **Profile Folders**: Click the **📁 Add Folder** button to create a folder (tree root item) and enter inline rename mode immediately. Drag a profile onto a folder to move it inside, or drag profiles/folders to reorder them — dropping onto the empty area below the list moves items back to the root level. Double-click a folder name to rename it inline (`Enter` to confirm, `Esc` to cancel). Deleting a folder moves its profiles back to the root list automatically.
+- **Profile Folders**: Click the folder button next to **Profiles** to create a folder (tree root item) and enter inline rename mode immediately. Drag a profile onto a folder to move it inside, or drag profiles/folders to reorder them — dropping onto the empty area below the list moves items back to the root level. Double-click a folder name to rename it inline (`Enter` to confirm, `Esc` to cancel). Deleting a folder moves its profiles back to the root list automatically.
 
 ### 3. Sidebar Collapsible Sections
-- Click the **ACTIVE SESSIONS** or **PROFILES** section headers to toggle section visibility.
-- Collapse **PROFILES** to give **ACTIVE SESSIONS** maximum vertical space for long session lists.
+- Click the **Sessions** or **Profiles** section headers to toggle section visibility.
+- Collapse **Profiles** to give **Sessions** maximum vertical space for long session lists.
 
 ### 4. Clipboard Copy/Paste & Terminal Control Character (`^V`)
 - **Copy**: Select text and press `Ctrl + C` to copy to clipboard. (When no text is selected, `Ctrl + C` sends standard SIGINT `^C` to the active process).
-- **Paste**: Press `Ctrl + V` or `Shift + Ctrl + V` to paste clipboard contents into the terminal.
+- **Paste**: Press `Ctrl + V` or `Shift + Ctrl + V` to paste clipboard contents into the terminal. Several lines are confirmed first in programs that would run each line at once (cmd, PowerShell).
+- **Right-click** for copy, paste, select all, find, clear scrollback and split. A program that uses the mouse gets the click itself; use `Shift` + right-click there.
 - **Send `^V` Control Character (Vim Visual Block / Bash Literal Next)**:
   - To prevent conflicts with Windows clipboard paste shortcuts, the terminal control character **`^V` (`ASCII 0x16`)** is mapped to **`Alt + V`**.
   - In Vim, press **`Alt + V`** to enter Visual Block mode, or in Bash to input literal control characters (Literal Next).
 
-### 5. Notes (Per-Workdir Memo)
-- Click the **📝 Notes** button in the top toolbar to open the Notes popup for the active pane's working directory.
+### 5. Command Palette, Shortcuts & Settings
+- **Command palette** (`Ctrl + Shift + P`): type to run any command, switch session or tab, or start a profile.
+- **Find** (`Ctrl + Shift + F`): searches the focused terminal and its scrollback. `Enter` goes up, `Shift + Enter` down, with case and regular expression options.
+- **Settings** (`Ctrl + ,` or the gear at the bottom left): color theme, font, cursor, scrollback and every shortcut. They apply to all windows at once.
+- **Key lock** (`Ctrl + Shift + L`): sends every key to the program in the pane, pmux shortcuts included, until you press it again. A lock icon marks the pane.
+
+| Action | Default shortcut |
+|---|---|
+| New tab / close pane | `Ctrl + Shift + T` / `Ctrl + Shift + W` |
+| Split right / down | `Alt + Shift + =` / `Alt + Shift + -` |
+| Next / previous tab | `Ctrl + Tab` / `Ctrl + Shift + Tab` |
+| Tab 1–8 / last tab | `Ctrl + Alt + 1`–`8` / `Ctrl + Alt + 9` |
+| Focus a neighbouring pane | `Alt + Arrow` |
+| Zoom pane | `Ctrl + Shift + Enter` |
+| Copy / paste | `Ctrl + Shift + C` / `Ctrl + Shift + V` |
+| Font size | `Ctrl` + mouse wheel |
+
+A shortcut that cannot do anything at the moment goes to the program in the terminal. By default pmux leaves `Ctrl` + letter to it, apart from copying a selection and pasting.
+
+### 6. Notes (Per-Workdir Memo)
+- Click the **Notes** button in the top toolbar to open the Notes popup for the active pane's working directory.
 - Notes are stored **per working directory** — each workdir gets its own note list, saved to `~/.pmux/note/<hash>.json`. Opening Notes on a workdir with no notes automatically creates a default note, and deleting all notes always leaves one empty note behind.
-- Click **➕ New Note** to add a note, click a note in the left list to switch to it, edit its title in the title field, or hover over a note and click **✖** to delete it.
+- Click **New Note** to add a note, click a note in the left list to switch to it, edit its title in the title field, or hover over a note and click its X to delete it.
 - Format text with the toolbar: font size, headings (H1–H6), bold/italic/underline/strikethrough, text & background colors, ordered/bullet lists, alignment, blockquote, code block, link, and clear formatting.
-- Notes auto-save ~0.5 seconds after you stop typing (and when the popup is closed with the ✖ button). Text selection & copying work normally in the editor.
+- Notes auto-save ~0.5 seconds after you stop typing (and when the popup is closed with its X button). Text selection & copying work normally in the editor.
 
 ---
 

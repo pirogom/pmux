@@ -255,6 +255,18 @@ func (p *Pane) broadcast(output []byte) (overflowed []*websocket.Conn) {
 	return overflowed
 }
 
+// setHistory limits the scrollback of the screen model; 0 is the default.
+func (p *Pane) setHistory(lines int) {
+	if lines == 0 {
+		lines = termlib.DefaultHistory
+	}
+	p.screenMu.Lock()
+	defer p.screenMu.Unlock()
+	if p.screen != nil {
+		p.screen.SetHistory(lines)
+	}
+}
+
 // clearScrollback drops the history of the screen model and of every client.
 // The ConPTY host keeps none.
 func (p *Pane) clearScrollback() {
@@ -626,6 +638,17 @@ type SessionManager struct {
 	broadcaster EventBroadcaster
 	orphans     *OrphanTracker
 	mu          sync.RWMutex
+	scrollback  atomic.Int32 // lines of history per pane, 0 = default
+}
+
+// SetScrollback changes how many lines of history the panes keep.
+func (sm *SessionManager) SetScrollback(lines int) {
+	sm.scrollback.Store(int32(lines))
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+	for _, p := range sm.panes {
+		p.setHistory(lines)
+	}
 }
 
 func NewSessionManager() *SessionManager {
@@ -743,6 +766,7 @@ func (sm *SessionManager) CreateSession(profileID, name, command string, args []
 	pane := newPane(paneID, sessionID, workDir, command, args, cols, rows, ptyInst, func(sID, pID string, keepProcessAlive bool) {
 		_ = sm.closePaneInternal(sID, pID, !keepProcessAlive)
 	})
+	pane.setHistory(int(sm.scrollback.Load()))
 	pane.profileEnv = profileEnv
 
 	sess := &Session{
@@ -873,6 +897,7 @@ func (sm *SessionManager) buildLayoutNode(node *config.SavedLayoutNode, sessionI
 		pane := newPane(paneID, sessionID, used.workDir, used.command, used.args, cols, rows, ptyInst, func(sID, pID string, keepProcessAlive bool) {
 			_ = sm.closePaneInternal(sID, pID, !keepProcessAlive)
 		})
+		pane.setHistory(int(sm.scrollback.Load()))
 		if used.command != saved.command || used.workDir != saved.workDir {
 			pane.saved = &saved
 		}
@@ -978,6 +1003,7 @@ func (sm *SessionManager) spawnPaneFrom(sessionID, sourcePaneID, idPrefix, comma
 	pane := newPane(paneID, sessionID, workDir, command, args, cols, rows, ptyInst, func(sID, pID string, keepProcessAlive bool) {
 		_ = sm.closePaneInternal(sID, pID, !keepProcessAlive)
 	})
+	pane.setHistory(int(sm.scrollback.Load()))
 	pane.profileEnv = profileEnv
 	return pane, nil
 }

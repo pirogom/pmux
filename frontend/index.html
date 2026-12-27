@@ -44,6 +44,7 @@
             </div>
 
             <div class="sidebar-footer">
+                <button class="icon-btn" data-command="app.settings" data-icon="settings"></button>
                 <button id="btn-power-menu" class="icon-btn" title="Close or Shut Down" aria-haspopup="menu" data-icon="power"></button>
             </div>
         </aside>
@@ -158,6 +159,40 @@
                 </select>
             </div>
         </aside>
+    </div>
+
+    <!-- Settings -->
+    <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="modal-content settings-content">
+            <div class="modal-header">
+                <h3 id="settings-title">Settings</h3>
+            </div>
+            <div class="modal-body">
+                <h4>Appearance</h4>
+                <label class="setting-row"><span>Color theme</span><select data-setting="theme"></select></label>
+                <label class="setting-row"><span>Font</span><input data-setting="fontFamily" list="font-names" placeholder="Cascadia Code" spellcheck="false" autocomplete="off" /></label>
+                <datalist id="font-names">
+                    <option value="Cascadia Code"></option><option value="Cascadia Mono"></option><option value="Consolas"></option>
+                    <option value="D2Coding"></option><option value="Fira Code"></option><option value="JetBrains Mono"></option>
+                    <option value="Hack"></option><option value="Source Code Pro"></option>
+                </datalist>
+                <label class="setting-row"><span>Font size</span><input data-setting="fontSize" type="number" min="8" max="32" step="1" /></label>
+                <label class="setting-row"><span>Line height</span><input data-setting="lineHeight" type="number" min="1" max="2" step="0.05" /></label>
+                <label class="setting-row"><span>Cursor shape</span><select data-setting="cursorStyle">
+                    <option value="block">Block</option><option value="bar">Bar</option><option value="underline">Underline</option>
+                </select></label>
+                <label class="setting-row"><span>Blinking cursor</span><input data-setting="cursorBlink" type="checkbox" /></label>
+                <h4>Terminal</h4>
+                <label class="setting-row"><span>Scrollback lines <small>100 to 10,000, kept for every pane</small></span><input data-setting="scrollback" type="number" min="100" max="10000" step="100" /></label>
+                <label class="setting-row"><span>Ask before pasting several lines <small>In programs that run each line at once</small></span><input data-setting="confirmPaste" type="checkbox" /></label>
+                <h4>Shortcuts</h4>
+                <div id="shortcut-list"></div>
+            </div>
+            <div class="modal-footer">
+                <button id="btn-reset-settings" class="btn btn-secondary">Reset all</button>
+                <button id="btn-close-settings" class="btn btn-primary">Close</button>
+            </div>
+        </div>
     </div>
 
     <!-- Terminal Search -->

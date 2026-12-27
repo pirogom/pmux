@@ -14,6 +14,7 @@ import { openNoteModal } from './note.js';
 import { openSSHManager } from './ssh.js';
 import { openProfileModal } from './profiles.js';
 import { openPalette } from './palette.js';
+import { openSettings, changeFontSize } from './settings.js';
 
 // --- Commands ---
 //
@@ -83,7 +84,11 @@ export const commands = [
     { id: 'view.todo', title: 'Todo list', icon: 'list-todo', isEnabled: () => !!pane(), run: openTodoModal },
     { id: 'view.notes', title: 'Notes', icon: 'notebook-pen', isEnabled: () => !!pane(), run: openNoteModal },
     { id: 'view.ssh', title: 'SSH manager', icon: 'server', isEnabled: () => !!pane(), run: () => openSSHManager(state.activeSession.id, state.activePaneId) },
+    { id: 'font.increase', title: 'Increase font size', icon: 'plus', run: () => changeFontSize(1) },
+    { id: 'font.decrease', title: 'Decrease font size', icon: 'minus', run: () => changeFontSize(-1) },
+    { id: 'font.reset', title: 'Reset font size', icon: 'rotate-ccw', run: () => changeFontSize(0) },
     { id: 'profile.new', title: 'New profile', icon: 'plus', run: () => openProfileModal() },
+    { id: 'app.settings', title: 'Settings', icon: 'settings', keys: 'Ctrl+,', run: openSettings },
     { id: 'app.shutdown', title: 'Shut down server…', icon: 'power', run: openShutdownModal }
 ];
 
@@ -129,19 +134,9 @@ function refreshShortcutHints() {
     });
 }
 
-// Older versions let the focus keys be chosen from three sets, kept in this window.
-const NAV_KEY = 'pmux_pane_nav';
-
-export function navOverrides() {
-    const mode = localStorage.getItem(NAV_KEY);
-    if (mode !== 'ctrl-alt' && mode !== 'off') return {};
-    return Object.fromEntries(['Left', 'Right', 'Up', 'Down']
-        .map(d => [`pane.focus${d}`, mode === 'off' ? '' : `Ctrl+Alt+${d}`]));
-}
-
 // initCommands connects the buttons marked with data-command.
 export function initCommands() {
-    setShortcutOverrides(navOverrides());
+    setShortcutOverrides({});
     document.querySelectorAll('[data-command]').forEach(el => {
         const cmd = byId.get(el.dataset.command);
         el.setAttribute('aria-label', cmd.title);

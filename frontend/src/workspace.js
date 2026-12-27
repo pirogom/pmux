@@ -12,7 +12,7 @@ import { dom, addClick } from './dom.js';
 import { apiGet, apiPost, serverWsUrl } from './api.js';
 import { showToast, showConfirm, makeActivatable } from './ui.js';
 import { copySelection, pasteText } from './clipboard.js';
-import { placeSearchBar } from './search.js';
+import { terminalOptions, styleTerminalBox } from './settings.js';
 import { openMenu, closeMenu } from './menu.js';
 import { showStartScreen, noteRecentProfile } from './start.js';
 import { icon, iconButton } from './icons.js';
@@ -931,16 +931,10 @@ function initXtermPane(containerEl, paneData) {
     const viewportBadge = document.createElement('div');
     viewportBadge.className = 'viewport-badge';
     termBox.appendChild(viewportBadge);
+    styleTerminalBox(termBox);
 
     const term = new Terminal({
-        fontFamily: '"Cascadia Code", "Fira Code", Consolas, monospace',
-        fontSize: 14,
-        theme: {
-            background: '#0d0e11',
-            foreground: '#abb2bf',
-            cursor: '#528bff'
-        },
-        cursorBlink: true,
+        ...terminalOptions(),
         alternateScroll: true,
         allowProposedApi: true,
         // Rows gained by growing are blank, like in the ConPTY host. The build

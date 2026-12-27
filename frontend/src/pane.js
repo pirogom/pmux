@@ -1,7 +1,7 @@
 import { state, getActiveTab, findTabByPane, layoutLeafIds } from './state.js';
 import { showToast, showConfirm } from './ui.js';
 import { iconButton } from './icons.js';
-import { withKeys, keysFor, menuItem, navOverrides, setShortcutOverrides } from './commands.js';
+import { withKeys, keysFor, menuItem } from './commands.js';
 import { openMenu } from './menu.js';
 import { openSSHManager } from './ssh.js';
 import {
@@ -18,12 +18,6 @@ import { movePaneToTab, movePaneBeside, tabLabel } from './tabs.js';
 // A private drag type, so a terminal never accepts a dragged pane as text.
 export const PANE_DRAG_TYPE = 'application/x-pmux-pane';
 
-const NAV_KEY = 'pmux_pane_nav';
-const NAV_MODES = [
-    { id: 'alt', label: 'Alt + Arrows' },
-    { id: 'ctrl-alt', label: 'Ctrl + Alt + Arrows' },
-    { id: 'off', label: 'Off' }
-];
 const DROP_CLASSES = ['drop-left', 'drop-right', 'drop-top', 'drop-bottom', 'drop-center'];
 const EDGE = 0.25; // share of a pane that counts as an edge drop zone
 
@@ -286,26 +280,11 @@ export function openPaneMenu(paneId, position) {
         tabTargets.forEach(t => items.push({ icon: t.icon, label: t.label, run: () => movePaneToTab(paneId, t.id) }));
     }
 
-    items.push({ header: 'Move focus with' });
-    NAV_MODES.forEach(mode => items.push({
-        icon: navMode() === mode.id ? 'check' : 'circle',
-        label: mode.label,
-        run: () => {
-            localStorage.setItem(NAV_KEY, mode.id);
-            setShortcutOverrides(navOverrides());
-            showToast(`Pane focus keys: ${mode.label}`, 'info');
-        }
-    }));
-
     items.push({ separator: true }, { icon: 'x', label: 'Close', hint: keysFor('pane.close'), danger: true, run: () => confirmClose(sess.id, paneId) });
     openMenu(items, position);
 }
 
 // --- Keyboard ---
-
-function navMode() {
-    return localStorage.getItem(NAV_KEY) || 'alt';
-}
 
 // neighborPaneId returns the nearest pane on screen in the arrow's direction.
 export function neighborPaneId(fromId, key) {

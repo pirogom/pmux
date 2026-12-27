@@ -54,6 +54,65 @@ type Config struct {
 	ProfileFolders  []ProfileFolder `json:"profileFolders"`
 	ServerPort      int             `json:"serverPort"`
 	GitPollInterval int             `json:"gitPollInterval"`
+	UI              UISettings      `json:"ui"`
+}
+
+// UISettings are the appearance, terminal and shortcut settings. Absent values
+// mean the default, which the frontend knows (settings.js).
+type UISettings struct {
+	FontFamily   string  `json:"fontFamily,omitempty"`
+	FontSize     int     `json:"fontSize,omitempty"`
+	LineHeight   float64 `json:"lineHeight,omitempty"`
+	Theme        string  `json:"theme,omitempty"`
+	CursorStyle  string  `json:"cursorStyle,omitempty"`
+	CursorBlink  *bool   `json:"cursorBlink,omitempty"`
+	Scrollback   int     `json:"scrollback,omitempty"`
+	ConfirmPaste *bool   `json:"confirmPaste,omitempty"`
+	// Shortcuts by command ID; an empty string removes the default one.
+	Shortcuts map[string]string `json:"shortcuts,omitempty"`
+}
+
+const (
+	defaultScrollback = 1000
+	minScrollback     = 100
+	// maxScrollback bounds the daemon's memory: it keeps this many lines for
+	// every pane.
+	maxScrollback = 10000
+)
+
+// ScrollbackLines returns how many lines of history a pane keeps.
+func (u UISettings) ScrollbackLines() int {
+	if u.Scrollback == 0 {
+		return defaultScrollback
+	}
+	return min(max(u.Scrollback, minScrollback), maxScrollback)
+}
+
+// Normalize brings numbers into their valid range and drops oversized values.
+func (u *UISettings) Normalize() {
+	if u.FontSize != 0 {
+		u.FontSize = min(max(u.FontSize, 8), 32)
+	}
+	if u.LineHeight != 0 {
+		u.LineHeight = min(max(u.LineHeight, 1), 2)
+	}
+	if u.Scrollback != 0 {
+		u.Scrollback = u.ScrollbackLines()
+	}
+	if len(u.FontFamily) > 256 {
+		u.FontFamily = ""
+	}
+	if len(u.Theme) > 64 {
+		u.Theme = ""
+	}
+	if u.CursorStyle != "block" && u.CursorStyle != "bar" && u.CursorStyle != "underline" {
+		u.CursorStyle = ""
+	}
+	for id, keys := range u.Shortcuts {
+		if len(id) > 64 || len(keys) > 64 {
+			delete(u.Shortcuts, id)
+		}
+	}
 }
 
 // mu serializes config access inside this process. Cross-process access (the
@@ -204,6 +263,7 @@ func loadLocked() (*Config, error) {
 	if cfg.ServerPort < 1 || cfg.ServerPort > 65535 {
 		cfg.ServerPort = 4799
 	}
+	cfg.UI.Normalize()
 	if cfg.Profiles == nil {
 		cfg.Profiles = []Profile{}
 	}

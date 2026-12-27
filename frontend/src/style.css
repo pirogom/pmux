@@ -1,22 +1,50 @@
 :root {
+  /* Surfaces, from the terminal outward */
+  --bg-terminal: #0d0e11;
   --bg-dark: #121316;
   --bg-sidebar: #181a1f;
   --bg-card: #21252b;
   --bg-card-hover: #2c313a;
-  --primary: #4d78cc;
-  --primary-hover: #5c88e3;
-  --accent: #98c379;
+  --bg-input: var(--bg-dark);
+  --bg-menu: #1f2228;
+  --bg-hover: rgba(255, 255, 255, 0.07);
+  --bg-active: rgba(255, 255, 255, 0.12);
+  --bg-subtle: rgba(255, 255, 255, 0.04);
+  --border: #2a2e36;
+  --border-strong: #3a404b;
+
+  /* Text and colors */
   --text-main: #abb2bf;
   --text-bright: #ffffff;
-  --text-muted: #5c6370;
-  --border: #282c34;
+  --text-muted: #838a97;
+  --primary: #4d78cc;
+  --primary-hover: #5c88e3;
+  --primary-soft: rgba(77, 120, 204, 0.18);
+  --accent: #98c379;
   --danger: #e06c75;
+  --danger-strong: #c24c56;
+  --danger-soft: rgba(224, 108, 117, 0.16);
   --warning: #e5c07b;
+  --info: #82a9ff;
   --today: #ffb454;
   --today-bg: rgba(255, 180, 84, 0.12);
   --today-border: rgba(255, 180, 84, 0.55);
+
+  /* Shape */
+  --radius-sm: 4px;
   --radius: 6px;
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  --radius-lg: 10px;
+  --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-modal: 0 16px 48px rgba(0, 0, 0, 0.55);
+
+  /* Layers */
+  --z-panel: 50;
+  --z-modal: 100;
+  --z-modal-top: 200;
+  --z-menu: 300;
+  --z-toast: 1000;
+
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Code", "Fira Code", Consolas, "Courier New", monospace;
 }
 
@@ -34,6 +62,42 @@ body, html {
   background-color: var(--bg-dark);
   color: var(--text-main);
   user-select: none;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary-hover);
+  outline-offset: -1px;
+}
+
+.xterm :focus-visible,
+.menu:focus,
+.git-diff-content:focus-visible {
+  outline: none;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 #app {
@@ -87,7 +151,7 @@ body, html {
 
 .sidebar-resizer {
   width: 4px;
-  background-color: var(--border);
+  margin-left: -4px;
   cursor: col-resize;
   flex-shrink: 0;
   z-index: 20;
@@ -108,29 +172,9 @@ body.resizing-sidebar {
   user-select: none !important;
 }
 
-.toolbar-toggle-btn {
-  font-size: 1.1rem;
-  margin-right: 8px;
-  padding: 6px 10px;
-  border-radius: 4px;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-bright);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background-color 0.2s ease, border-color 0.2s ease;
-  flex-shrink: 0;
-}
-
-.toolbar-toggle-btn:hover {
-  background: var(--bg-hover);
-  border-color: var(--primary);
-}
-
 .sidebar-header {
-  height: 48px;
+  height: 40px;
+  flex-shrink: 0;
   padding: 0 16px;
   display: flex;
   align-items: center;
@@ -143,13 +187,12 @@ body.resizing-sidebar {
   align-items: center;
   gap: 8px;
   font-weight: 700;
-  font-size: 1.1rem;
+  font-size: 1rem;
   color: var(--text-bright);
 }
 
 .sidebar-section {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
+  padding: 10px 8px;
   max-height: 40vh;
   overflow-y: auto;
 }
@@ -170,43 +213,8 @@ body.resizing-sidebar {
   max-height: none;
 }
 
-/* Custom Scrollbars for Sidebar & Lists (Active Sessions, Profiles, etc.) */
-.sidebar::-webkit-scrollbar,
-.sidebar-section::-webkit-scrollbar,
-.session-list::-webkit-scrollbar,
-.profile-list::-webkit-scrollbar,
-.item-list::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.sidebar::-webkit-scrollbar-track,
-.sidebar-section::-webkit-scrollbar-track,
-.session-list::-webkit-scrollbar-track,
-.profile-list::-webkit-scrollbar-track,
-.item-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.sidebar::-webkit-scrollbar-thumb,
-.sidebar-section::-webkit-scrollbar-thumb,
-.session-list::-webkit-scrollbar-thumb,
-.profile-list::-webkit-scrollbar-thumb,
-.item-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 3px;
-}
-
-.sidebar::-webkit-scrollbar-thumb:hover,
-.sidebar-section::-webkit-scrollbar-thumb:hover,
-.session-list::-webkit-scrollbar-thumb:hover,
-.profile-list::-webkit-scrollbar-thumb:hover,
-.item-list::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-
-.sidebar-section-header,
-.section-title {
+.sidebar-section-header {
+  padding: 0 2px 0 8px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -237,10 +245,8 @@ body.resizing-sidebar {
 }
 
 .chevron-icon {
-  font-size: 0.65rem;
   color: var(--text-muted);
-  transition: transform 0.2s ease;
-  display: inline-block;
+  transition: transform 0.15s ease;
 }
 
 .sidebar-section.collapsed .chevron-icon {
@@ -260,14 +266,12 @@ body.resizing-sidebar {
 
 .sidebar-section-title {
   font-size: 0.75rem;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text-muted);
-  letter-spacing: 0.5px;
 }
 
 .session-list,
-.profile-list,
-.item-list {
+.profile-list {
   list-style: none;
   list-style-type: none;
   padding: 0;
@@ -278,8 +282,7 @@ body.resizing-sidebar {
 }
 
 .session-list li,
-.profile-list li,
-.item-list li {
+.profile-list li {
   list-style: none;
   list-style-type: none;
   padding: 5px 10px;
@@ -294,15 +297,13 @@ body.resizing-sidebar {
   box-sizing: border-box;
   font-size: 0.85rem;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-main);
   border: 1px solid transparent;
-  transition: all 0.15s ease;
   overflow: hidden;
 }
 
 .session-list li > span,
-.profile-list li > span,
-.item-list li > span {
+.profile-list li > span {
   flex: 1;
   min-width: 0;
   white-space: nowrap;
@@ -310,11 +311,24 @@ body.resizing-sidebar {
   text-overflow: ellipsis;
 }
 
+/* Row buttons appear with the pointer or the keyboard focus */
 .session-list li .icon-btn-small,
 .profile-list li .icon-btn-small {
-  padding: 2px 4px;
-  font-size: 0.78rem;
+  height: 20px;
+  opacity: 0;
+}
+
+.session-list li:is(:hover, :focus-within) .icon-btn-small,
+.profile-list li:is(:hover, :focus-within) .icon-btn-small {
+  opacity: 1;
+}
+
+.sidebar-footer {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   flex-shrink: 0;
+  padding: 6px 8px;
 }
 
 .item-actions {
@@ -325,36 +339,21 @@ body.resizing-sidebar {
 }
 
 .session-list li:hover,
-.profile-list li:hover,
-.item-list li:hover {
-  background-color: var(--bg-card-hover);
+.profile-list li:hover {
+  background-color: var(--bg-hover);
   color: var(--text-bright);
-  border-color: rgba(255, 255, 255, 0.08);
-  box-shadow: inset 3px 0 0 var(--primary);
 }
 
-.session-list li.active,
-.profile-list li.active,
-.item-list li.active {
-  background-color: var(--bg-card);
-  color: var(--primary-hover);
-  font-weight: 600;
-  border-color: rgba(77, 120, 204, 0.3);
-  box-shadow: inset 3px 0 0 var(--primary);
+.session-list li.active {
+  background-color: var(--primary-soft);
+  color: var(--text-bright);
 }
 
 /* Profile folders */
 .profile-list li.profile-folder {
   cursor: pointer;
   font-weight: 600;
-  color: var(--text-bright);
-  background-color: rgba(255, 255, 255, 0.04);
-  border-color: rgba(255, 255, 255, 0.06);
-  margin-top: 2px;
-}
-
-.profile-list li.profile-folder:hover {
-  box-shadow: inset 3px 0 0 var(--primary);
+  color: var(--text-main);
 }
 
 .profile-list li.profile-folder .folder-name {
@@ -370,7 +369,7 @@ body.resizing-sidebar {
   font-size: 0.7rem;
   font-weight: 400;
   color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--bg-hover);
   border-radius: 8px;
   padding: 0 6px;
 }
@@ -381,7 +380,7 @@ body.resizing-sidebar {
   font-size: 0.85rem;
   font-weight: 600;
   color: var(--text-bright);
-  background: var(--bg-input, #1e1e1e);
+  background: var(--bg-input);
   border: 1px solid var(--primary);
   border-radius: var(--radius);
   padding: 1px 4px;
@@ -397,7 +396,7 @@ body.resizing-sidebar {
   border: 1px dashed var(--primary);
   border-radius: var(--radius);
   padding: 2px;
-  background-color: rgba(77, 120, 204, 0.06);
+  background-color: var(--primary-soft);
 }
 
 .profile-list li.dragging {
@@ -413,7 +412,7 @@ body.resizing-sidebar {
 }
 
 .profile-list li.drag-over-folder {
-  background-color: rgba(77, 120, 204, 0.15);
+  background-color: var(--primary-soft);
   border-color: var(--primary);
 }
 
@@ -430,13 +429,14 @@ body.resizing-sidebar {
 }
 
 .top-bar {
-  height: 48px;
+  height: 40px;
+  flex-shrink: 0;
   background-color: var(--bg-sidebar);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
+  padding: 0 8px;
   gap: 16px;
 }
 
@@ -466,7 +466,7 @@ body.resizing-sidebar {
 .session-title {
   font-weight: 600;
   color: var(--text-bright);
-  font-size: 1.05rem;
+  font-size: 0.9rem;
   padding: 3px 8px;
   border-radius: 4px;
   border: 1px solid transparent;
@@ -498,25 +498,8 @@ body.resizing-sidebar {
   padding-bottom: 2px;
 }
 
-.session-title[contenteditable="true"]::-webkit-scrollbar {
-  height: 3px;
-}
-
-.session-title[contenteditable="true"]::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.session-title[contenteditable="true"]::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.25);
-  border-radius: 2px;
-}
-
-.session-title[contenteditable="true"]::-webkit-scrollbar-thumb:hover {
-  background: var(--primary);
-}
-
 .session-title:hover {
-  background-color: rgba(255, 255, 255, 0.06);
+  background-color: var(--bg-hover);
   border-color: rgba(255, 255, 255, 0.12);
   cursor: pointer;
 }
@@ -533,8 +516,16 @@ body.resizing-sidebar {
 
 .toolbar-actions {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 2px;
   flex-shrink: 0;
+}
+
+.toolbar-separator {
+  width: 1px;
+  height: 18px;
+  margin: 0 6px;
+  background: var(--border-strong);
 }
 
 /* Session tab bar */
@@ -542,7 +533,7 @@ body.resizing-sidebar {
   display: flex;
   align-items: stretch;
   flex-shrink: 0;
-  height: 30px;
+  height: 32px;
   background-color: var(--bg-sidebar);
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
@@ -560,8 +551,9 @@ body.resizing-sidebar {
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
+  min-width: 90px;
   max-width: 200px;
-  padding: 0 8px 0 12px;
+  padding: 0 6px 0 12px;
   border-right: 1px solid var(--border);
   border-top: 2px solid transparent;
   color: var(--text-muted);
@@ -574,7 +566,7 @@ body.resizing-sidebar {
 }
 
 .tab.active {
-  background-color: #0d0e11;
+  background-color: var(--bg-terminal);
   border-top-color: var(--primary);
   color: var(--text-bright);
 }
@@ -588,6 +580,7 @@ body.resizing-sidebar {
 }
 
 .tab-label {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -606,37 +599,50 @@ body.resizing-sidebar {
 
 .tab-close,
 .tab-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  align-self: center;
+  width: 20px;
+  height: 20px;
   background: none;
   border: none;
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
   cursor: pointer;
 }
 
 .tab-close {
-  padding: 0 3px;
-  font-size: 0.7rem;
+  opacity: 0;
+}
+
+.tab:hover .tab-close,
+.tab.active .tab-close,
+.tab-close:focus-visible {
+  opacity: 1;
 }
 
 .tab-add {
-  flex-shrink: 0;
-  padding: 0 12px;
-  font-size: 1rem;
+  width: 26px;
+  height: 24px;
+  margin: 0 4px;
 }
 
 .tab-close:hover,
 .tab-add:hover {
+  background: var(--bg-active);
   color: var(--text-bright);
 }
 
 .terminal-workspace {
   flex: 1;
   position: relative;
-  background-color: #0d0e11;
+  background-color: var(--bg-terminal);
   overflow: hidden;
   display: flex;
   flex-direction: column;
   width: 100%;
-  height: calc(100vh - 48px);
   min-width: 0;
   min-height: 0;
 }
@@ -645,15 +651,67 @@ body.resizing-sidebar {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   height: 100%;
-  color: var(--text-muted);
-  text-align: center;
-  gap: 12px;
+  padding: 24px;
+  gap: 16px;
+  overflow-y: auto;
 }
 
+.empty-state.hidden {
+  display: none;
+}
+
+/* Centered, but scrollable from the top when it does not fit */
+.empty-state > :first-child { margin-top: auto; }
+.empty-state > :last-child { margin-bottom: auto; }
+
 .empty-state h2 {
+  width: min(420px, 100%);
   color: var(--text-bright);
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.start-list {
+  display: flex;
+  flex-direction: column;
+  width: min(420px, 100%);
+  gap: 2px;
+}
+
+.start-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.start-item:hover {
+  background: var(--bg-hover);
+}
+
+.start-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.start-item-name {
+  color: var(--text-bright);
+  font-size: 0.88rem;
+}
+
+.start-item-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.76rem;
 }
 
 /* Split Pane Grid Layout */
@@ -795,7 +853,7 @@ body.ctrl-pressed .pane-buttons,
 }
 
 .pane-btn-close:hover {
-  background: #e06c75;
+  background: var(--danger);
 }
 
 /* Drag & drop feedback: the highlighted part is where the pane will land */
@@ -813,7 +871,7 @@ body.pane-drag-active .pane-element {
   position: absolute;
   inset: 0;
   z-index: 24;
-  background: rgba(82, 139, 255, 0.22);
+  background: var(--primary-soft);
   border: 2px solid var(--primary);
   pointer-events: none;
 }
@@ -826,7 +884,7 @@ body.pane-drag-active .pane-element {
 
 .tab.tab-drop-pane,
 .tab-add.tab-drop-pane {
-  background-color: rgba(82, 139, 255, 0.25);
+  background-color: var(--primary-soft);
 }
 
 .tab-dot {
@@ -835,7 +893,7 @@ body.pane-drag-active .pane-element {
 }
 
 .tab-dot.bell {
-  color: #e5c07b;
+  color: var(--warning);
 }
 
 .tab-zoom {
@@ -843,170 +901,101 @@ body.pane-drag-active .pane-element {
   font-size: 0.75rem;
 }
 
-/* Hidden Panes dropdown (opened from the Hidden toolbar button). Anchored
-   below the button with fixed positioning so it never covers terminal
-   content permanently. */
-.hidden-dropdown {
+/* Popup menus (src/menu.js) */
+.menu {
   position: fixed;
-  z-index: 300;
+  z-index: var(--z-menu);
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: rgba(26, 29, 36, 0.98);
-  min-width: 240px;
-  max-width: 340px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
-}
-
-.hidden-dropdown-header {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--border);
-}
-
-.hidden-dropdown-empty {
-  font-size: 11px;
-  color: var(--text-muted);
-  padding: 4px 0;
-}
-
-.hidden-pane-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.hidden-pane-label {
-  flex: 1;
-  min-width: 0;
-  font-size: 11px;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hidden-pane-show-btn,
-.hidden-pane-show-all-btn {
-  flex-shrink: 0;
-  padding: 3px 10px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 11px;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.hidden-pane-show-btn:hover,
-.hidden-pane-show-all-btn:hover {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: #ffffff;
-}
-
-.hidden-pane-show-all-btn {
-  align-self: flex-end;
-}
-
-/* Pane context menu (menu button or right-click on a pane header) */
-.move-pane-menu {
-  position: fixed;
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: rgba(26, 29, 36, 0.98);
-  min-width: 220px;
-  max-width: 300px;
+  padding: 4px;
+  min-width: 200px;
+  max-width: 320px;
   max-height: calc(100vh - 8px);
   overflow-y: auto;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  background: var(--bg-menu);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-menu);
 }
 
-.move-pane-menu-header {
-  font-size: 11px;
+.menu-header {
+  padding: 6px 8px 4px;
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  font-size: 0.7rem;
   color: var(--text-muted);
-  padding: 2px 4px 6px;
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
+}
+
+.menu-header:first-child {
+  margin-top: 0;
+  border-top: none;
+}
+
+.menu-separator {
+  height: 1px;
+  margin: 4px 0;
+  flex-shrink: 0;
+  background: var(--border);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-bright);
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item .icon {
+  color: var(--text-muted);
+}
+
+.menu-item:hover:not(:disabled),
+.menu-item:focus {
+  background: var(--bg-hover);
+  outline: none;
+}
+
+.menu-item.danger:hover:not(:disabled),
+.menu-item.danger:focus {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.menu-item.danger:hover .icon,
+.menu-item.danger:focus .icon {
+  color: inherit;
+}
+
+.menu-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.menu-label {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.move-pane-menu-item .icon {
+.menu-hint {
+  flex-shrink: 0;
   color: var(--text-muted);
+  font-size: 0.72rem;
 }
 
 .tab-dot:not(.bell) .icon {
   width: 8px;
   fill: currentColor;
-}
-
-.move-pane-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 6px;
-  border-radius: 4px;
-  border: 1px solid transparent;
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  transition: background-color 0.12s ease, border-color 0.12s ease;
-}
-
-.move-pane-menu-item:hover {
-  background: var(--bg-card-hover, rgba(77, 120, 204, 0.15));
-  border-color: var(--border);
-}
-
-.move-pane-menu-pos {
-  flex-shrink: 0;
-  min-width: 58px;
-  padding: 2px 6px;
-  border-radius: 3px;
-  border: 1px solid var(--border);
-  background: rgba(13, 14, 17, 0.8);
-  color: var(--primary, #528bff);
-  font-family: "Cascadia Code", Consolas, monospace;
-  font-size: 10px;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.move-pane-menu-label {
-  flex: 1;
-  min-width: 0;
-  font-size: 11px;
-  color: var(--text-bright);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.move-pane-menu-item:hover .move-pane-menu-label {
-  color: var(--text-bright);
-}
-
-.move-pane-menu-empty {
-  font-size: 11px;
-  color: var(--text-muted);
-  padding: 6px 4px;
 }
 
 /* Placeholder shown when every pane of a session is hidden */
@@ -1043,7 +1032,7 @@ body.pane-drag-active .pane-element {
   padding: 2px 7px;
   border-radius: 3px;
   font-size: 10px;
-  font-family: "Cascadia Code", Consolas, monospace;
+  font-family: var(--font-mono);
   background: rgba(229, 57, 53, 0.85);
   color: #ffffff;
   pointer-events: none;
@@ -1057,25 +1046,33 @@ body.pane-drag-active .pane-element {
 }
 
 .xterm-viewport {
-  background-color: #0d0e11 !important;
+  background-color: var(--bg-terminal) !important;
 }
 
-/* Collapsible Floating Git Status Panel */
+/* Git panel, docked beside the terminals */
 .git-panel {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  position: relative;
+  flex-shrink: 0;
   width: 340px;
   min-width: 250px;
-  max-width: 1000px;
+  max-width: 50vw;
   background-color: var(--bg-sidebar);
   border-left: 1px solid var(--border);
-  box-shadow: -6px 0 20px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
   height: 100%;
-  z-index: 100;
+}
+
+/* Too narrow to share the width: float over the terminals */
+@media (max-width: 900px) {
+  .git-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    max-width: 90vw;
+    box-shadow: var(--shadow-modal);
+    z-index: var(--z-panel);
+  }
 }
 
 .git-panel.hidden {
@@ -1115,21 +1112,23 @@ body.pane-drag-active .pane-element {
 
 .git-panel-resizer:hover,
 .git-panel-resizer.dragging {
-  background-color: var(--primary, #528bff);
+  background-color: var(--primary);
 }
 
 /* Git Button Badge Indicator */
 .git-btn-badge {
-  background-color: var(--warning, #e5c07b);
-  color: #1e2227;
-  font-size: 0.72rem;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 10px;
-  margin-left: 4px;
-  display: inline-block;
-  line-height: 1.2;
-  box-shadow: 0 0 6px rgba(229, 192, 123, 0.4);
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background-color: var(--primary);
+  color: #ffffff;
+  font-size: 0.6rem;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
 }
 
 .git-btn-badge.hidden {
@@ -1137,7 +1136,9 @@ body.pane-drag-active .pane-element {
 }
 
 .panel-header {
-  padding: 16px;
+  height: 40px;
+  flex-shrink: 0;
+  padding: 0 8px 0 16px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1211,7 +1212,7 @@ body.pane-drag-active .pane-element {
 
 .git-branch-select:hover,
 .git-branch-select:focus {
-  border-color: var(--primary, #528bff);
+  border-color: var(--primary);
 }
 
 .git-op-buttons {
@@ -1219,31 +1220,11 @@ body.pane-drag-active .pane-element {
   gap: 4px;
 }
 
-.btn-sm {
-  padding: 4px 8px;
-  font-size: 0.75rem;
-  border-radius: 4px;
-  white-space: nowrap;
-}
-
-.btn-primary {
-  background-color: var(--primary, #528bff);
-  color: #fff;
-}
-
-.btn-primary:hover {
-  filter: brightness(1.1);
-}
-
 /* Commit box */
 .git-commit-box {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 6px;
-  border: 1px solid var(--border);
   flex-shrink: 0;
 }
 
@@ -1267,7 +1248,7 @@ body.pane-drag-active .pane-element {
 }
 
 .git-commit-input:focus {
-  border-color: var(--primary, #528bff);
+  border-color: var(--primary);
 }
 
 .git-commit-hint {
@@ -1320,7 +1301,7 @@ body.pane-drag-active .pane-element {
 .git-section-resizer:hover::before,
 .git-section-resizer.dragging::before {
   height: 2px;
-  background-color: var(--primary, #528bff);
+  background-color: var(--primary);
 }
 
 /* Section titles */
@@ -1370,7 +1351,7 @@ body.pane-drag-active .pane-element {
 }
 
 .git-log-item.is-head {
-  border-left-color: var(--primary, #528bff);
+  border-left-color: var(--primary);
 }
 
 /* Commits made today: stand out from older history at a glance */
@@ -1436,7 +1417,7 @@ body.pane-drag-active .pane-element {
 }
 
 .git-log-action-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--bg-hover);
   color: var(--text-bright);
 }
 
@@ -1723,11 +1704,11 @@ body.pane-drag-active .pane-element {
 }
 
 .git-commit-file:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--bg-hover);
 }
 
 .git-commit-file.active {
-  background: rgba(82, 139, 255, 0.18);
+  background: var(--primary-soft);
   color: var(--text-bright);
 }
 
@@ -1740,19 +1721,19 @@ body.pane-drag-active .pane-element {
 }
 
 .git-commit-file-status.is-added {
-  color: #98c379;
+  color: var(--accent);
 }
 
 .git-commit-file-status.is-modified {
-  color: #e5c07b;
+  color: var(--warning);
 }
 
 .git-commit-file-status.is-deleted {
-  color: #e06c75;
+  color: var(--danger);
 }
 
 .git-commit-file-status.is-renamed {
-  color: #61afef;
+  color: var(--info);
 }
 
 .git-commit-file-name {
@@ -1784,11 +1765,11 @@ body.pane-drag-active .pane-element {
 }
 
 .git-commit-file-stats .stat-add {
-  color: #98c379;
+  color: var(--accent);
 }
 
 .git-commit-file-stats .stat-del {
-  color: #e06c75;
+  color: var(--danger);
 }
 
 .git-commit-diff-pane {
@@ -1831,7 +1812,7 @@ body.pane-drag-active .pane-element {
   width: 30px;
   height: 30px;
   border: 3px solid rgba(255, 255, 255, 0.18);
-  border-top-color: #82a9ff;
+  border-top-color: var(--info);
   border-radius: 50%;
   animation: git-commit-spin 0.8s linear infinite;
 }
@@ -1962,8 +1943,8 @@ body.pane-drag-active .pane-element {
 }
 
 .git-diff-line.git-diff-hunk {
-  background: rgba(82, 139, 255, 0.12);
-  color: #82a9ff;
+  background: var(--primary-soft);
+  color: var(--info);
 }
 
 .git-diff-line.git-diff-meta {
@@ -1972,7 +1953,7 @@ body.pane-drag-active .pane-element {
 }
 
 .git-diff-line.git-diff-sep {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--bg-hover);
   color: var(--text-bright);
   font-weight: 700;
   margin: 4px 0;
@@ -1980,7 +1961,7 @@ body.pane-drag-active .pane-element {
 
 /* Operation output console */
 .git-op-output {
-  background: #1a1c20;
+  background: var(--bg-dark);
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 8px;
@@ -1998,12 +1979,12 @@ body.pane-drag-active .pane-element {
 
 .git-op-output.success {
   border-color: rgba(152, 195, 121, 0.5);
-  color: #98c379;
+  color: var(--accent);
 }
 
 .git-op-output.error {
   border-color: rgba(224, 108, 117, 0.5);
-  color: #e06c75;
+  color: var(--danger);
 }
 
 /* Per-file stage / diff action buttons */
@@ -2034,7 +2015,7 @@ body.pane-drag-active .pane-element {
 }
 
 .git-file-name:hover {
-  color: var(--primary, #528bff);
+  color: var(--primary);
 }
 
 .git-file-btn {
@@ -2054,8 +2035,8 @@ body.pane-drag-active .pane-element {
 }
 
 .git-file-btn:hover {
-  border-color: var(--primary, #528bff);
-  color: var(--primary, #528bff);
+  border-color: var(--primary);
+  color: var(--primary);
 }
 
 .git-file-btn.stage-on {
@@ -2109,7 +2090,7 @@ body.pane-drag-active .pane-element {
 
 .git-footer-select:hover,
 .git-footer-select:focus {
-  border-color: var(--primary, #528bff);
+  border-color: var(--primary);
 }
 
 /* Directory Grouping Styles */
@@ -2122,7 +2103,7 @@ body.pane-drag-active .pane-element {
   font-weight: 600;
   color: var(--text-muted);
   padding: 4px 8px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--bg-subtle);
   border-radius: 4px;
   margin-bottom: 6px;
   display: flex;
@@ -2159,154 +2140,74 @@ body.pane-drag-active .pane-element {
   background: var(--bg-hover);
 }
 
-/* Custom Scrollbars for Git Panel & Changes List */
-.git-changes-list::-webkit-scrollbar,
-.git-op-output::-webkit-scrollbar,
-.git-diff-content::-webkit-scrollbar,
-.git-panel-body::-webkit-scrollbar,
-.git-log-list::-webkit-scrollbar,
-.git-panel::-webkit-scrollbar,
-.git-commit-meta::-webkit-scrollbar,
-.git-commit-message::-webkit-scrollbar,
-.git-commit-files::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.git-changes-list::-webkit-scrollbar-track,
-.git-op-output::-webkit-scrollbar-track,
-.git-diff-content::-webkit-scrollbar-track,
-.git-panel-body::-webkit-scrollbar-track,
-.git-log-list::-webkit-scrollbar-track,
-.git-panel::-webkit-scrollbar-track,
-.git-commit-meta::-webkit-scrollbar-track,
-.git-commit-message::-webkit-scrollbar-track,
-.git-commit-files::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.git-changes-list::-webkit-scrollbar-thumb,
-.git-op-output::-webkit-scrollbar-thumb,
-.git-diff-content::-webkit-scrollbar-thumb,
-.git-panel-body::-webkit-scrollbar-thumb,
-.git-log-list::-webkit-scrollbar-thumb,
-.git-panel::-webkit-scrollbar-thumb,
-.git-commit-meta::-webkit-scrollbar-thumb,
-.git-commit-message::-webkit-scrollbar-thumb,
-.git-commit-files::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 3px;
-}
-
-.git-changes-list::-webkit-scrollbar-thumb:hover,
-.git-op-output::-webkit-scrollbar-thumb:hover,
-.git-diff-content::-webkit-scrollbar-thumb:hover,
-.git-panel-body::-webkit-scrollbar-thumb:hover,
-.git-log-list::-webkit-scrollbar-thumb:hover,
-.git-panel::-webkit-scrollbar-thumb:hover,
-.git-commit-meta::-webkit-scrollbar-thumb:hover,
-.git-commit-message::-webkit-scrollbar-thumb:hover,
-.git-commit-files::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-
-.todo-modal-body::-webkit-scrollbar,
-.todo-list::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.todo-modal-body::-webkit-scrollbar-track,
-.todo-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.todo-modal-body::-webkit-scrollbar-thumb,
-.todo-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 3px;
-}
-
-.todo-modal-body::-webkit-scrollbar-thumb:hover,
-.todo-list::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-
 /* Buttons & Inputs */
 .btn {
-  padding: 6px 12px;
-  border-radius: var(--radius);
-  border: none;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 0.15s;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
   font-size: 0.85rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .btn-primary {
   background-color: var(--primary);
-  color: white;
+  color: #ffffff;
 }
-.btn-primary:hover { background-color: var(--primary-hover); }
+.btn-primary:hover:not(:disabled) { background-color: var(--primary-hover); }
 
 .btn-secondary {
   background-color: var(--bg-card-hover);
+  border-color: var(--border-strong);
   color: var(--text-bright);
 }
-
-.btn-outline {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-main);
-}
-.btn-outline:hover { background: var(--bg-card-hover); }
+.btn-secondary:hover:not(:disabled) { background-color: var(--border-strong); }
 
 .btn-danger {
-  background-color: var(--danger);
-  color: white;
+  background-color: var(--danger-strong);
+  color: #ffffff;
 }
-.btn-danger:hover:not(:disabled) {
-  background-color: #c9515a;
-}
-.btn-danger:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
+.btn-danger:hover:not(:disabled) { background-color: var(--danger); }
 
 .icon-btn, .icon-btn-small {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: transparent;
+  flex-shrink: 0;
+  width: 30px;
+  height: 28px;
   border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  border-radius: 4px;
-  padding: 4px;
 }
-.icon-btn:hover, .icon-btn-small:hover { color: var(--text-bright); }
+.icon-btn-small {
+  width: 22px;
+  height: 22px;
+}
+.icon-btn:hover, .icon-btn-small:hover {
+  background: var(--bg-hover);
+  color: var(--text-bright);
+}
+.icon-btn[aria-pressed="true"], .icon-btn[aria-expanded="true"] {
+  background: var(--bg-active);
+  color: var(--text-bright);
+}
+.icon-btn-small.del-btn:hover, .folder-del-btn:hover { color: var(--danger); }
 .icon-btn.hidden, .icon-btn-small.hidden { display: none; }
-
-.btn-shutdown {
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  padding: 4px 10px;
-  border-radius: 4px;
-  border: 1px solid var(--danger);
-  color: var(--danger);
-  background: transparent;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-}
-.btn-shutdown:hover {
-  color: #fff;
-  background-color: var(--danger);
-}
 
 .shutdown-warning-text {
   font-size: 0.88rem;
@@ -2329,11 +2230,11 @@ body.pane-drag-active .pane-element {
   left: 0;
   width: 100vw;
   height: 100vh;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgba(0, 0, 0, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 100;
+  z-index: var(--z-modal);
 }
 
 .hidden { display: none; }
@@ -2344,29 +2245,38 @@ body.pane-drag-active .pane-element {
 #confirm-modal,
 #ssh-address-modal,
 #ssh-pass-modal {
-  z-index: 200;
+  z-index: var(--z-modal-top);
 }
 
 .modal-content {
   background: var(--bg-sidebar);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
   width: 480px;
   max-width: 90%;
+  max-height: 90%;
   display: flex;
   flex-direction: column;
 }
 
 .modal-header {
-  padding: 16px;
+  padding: 12px 12px 12px 16px;
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
   color: var(--text-bright);
 }
 
+.modal-header h3 {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
 .modal-body {
-  padding: 16px;
+  padding: 4px 16px 16px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -2394,7 +2304,8 @@ body.pane-drag-active .pane-element {
 .form-group input:focus { border-color: var(--primary); }
 
 .modal-footer {
-  padding: 16px;
+  flex-shrink: 0;
+  padding: 12px 16px;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -2409,17 +2320,6 @@ body.pane-drag-active .pane-element {
   max-height: 120px;
   overflow-y: auto;
   padding-right: 4px;
-}
-
-.preset-tags::-webkit-scrollbar {
-  width: 6px;
-}
-.preset-tags::-webkit-scrollbar-thumb {
-  background-color: var(--border);
-  border-radius: 3px;
-}
-.preset-tags::-webkit-scrollbar-thumb:hover {
-  background-color: var(--text-muted);
 }
 
 .tag-btn {
@@ -2512,7 +2412,7 @@ body.pane-drag-active .pane-element {
 }
 
 .btn-sm {
-  padding: 4px 8px;
+  padding: 3px 8px;
   font-size: 0.78rem;
 }
 
@@ -2536,33 +2436,44 @@ body.pane-drag-active .pane-element {
   right: 20px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  z-index: 1000;
+  gap: 8px;
+  z-index: var(--z-toast);
 }
 
 .toast {
-  background: var(--bg-sidebar);
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--primary);
-  color: var(--text-bright);
-  padding: 12px 16px;
-  border-radius: var(--radius);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  font-size: 0.9rem;
   display: flex;
   align-items: center;
   gap: 10px;
-  animation: slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  min-width: 260px;
+  width: 340px;
+  max-width: calc(100vw - 40px);
+  padding: 8px 8px 8px 12px;
+  background: var(--bg-menu);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-menu);
+  color: var(--text-bright);
+  font-size: 0.83rem;
+  animation: slideInRight 0.2s ease;
 }
 
-.toast.error {
-  border-left-color: var(--danger);
+.toast > .icon { color: var(--info); }
+
+.toast-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
-.toast.info {
-  border-left-color: var(--primary);
+.toast-count:not(:empty) {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--bg-active);
+  font-size: 0.7rem;
 }
+
+.toast.error > .icon { color: var(--danger); }
+.toast.warning > .icon { color: var(--warning); }
 
 .input-with-btn {
   display: flex;
@@ -2580,9 +2491,7 @@ body.pane-drag-active .pane-element {
   font-size: 0.85rem;
 }
 
-.toast.success {
-  border-left-color: var(--accent);
-}
+.toast.success > .icon { color: var(--accent); }
 
 /* Todo List Modal */
 #todo-modal .modal-content {
@@ -2771,7 +2680,7 @@ body.pane-drag-active .pane-element {
 
 .note-list-item.active {
   border-color: var(--primary);
-  background: rgba(82, 139, 255, 0.12);
+  background: var(--primary-soft);
   color: var(--text-bright);
 }
 
@@ -2797,13 +2706,13 @@ body.pane-drag-active .pane-element {
   transition: opacity 0.15s;
 }
 
-.note-list-item:hover .note-list-del {
+.note-list-item:is(:hover, :focus-within) .note-list-del {
   opacity: 1;
 }
 
 .note-list-del:hover {
   color: var(--danger);
-  background: rgba(224, 108, 117, 0.15);
+  background: var(--danger-soft);
 }
 
 .note-editor {
@@ -2969,35 +2878,9 @@ body.pane-drag-active .pane-element {
   font-style: normal;
 }
 
-.note-modal-body::-webkit-scrollbar,
-.note-list-panel::-webkit-scrollbar,
-.note-content .ql-editor::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.note-modal-body::-webkit-scrollbar-track,
-.note-list-panel::-webkit-scrollbar-track,
-.note-content .ql-editor::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.note-modal-body::-webkit-scrollbar-thumb,
-.note-list-panel::-webkit-scrollbar-thumb,
-.note-content .ql-editor::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 3px;
-}
-
-.note-modal-body::-webkit-scrollbar-thumb:hover,
-.note-list-panel::-webkit-scrollbar-thumb:hover,
-.note-content .ql-editor::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-
 @keyframes slideInRight {
   from {
-    transform: translateX(100%);
+    transform: translateX(16px);
     opacity: 0;
   }
   to {

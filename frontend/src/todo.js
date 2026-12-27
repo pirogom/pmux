@@ -1,7 +1,7 @@
 import { getActiveWorkDir } from './state.js';
 import { dom, addClick } from './dom.js';
 import { apiPost } from './api.js';
-import { showToast, showConfirm } from './ui.js';
+import { showToast, showConfirm, openModal, closeModal } from './ui.js';
 import { iconButton } from './icons.js';
 
 // --- Todo List ---
@@ -40,11 +40,11 @@ export async function openTodoModal() {
         showToast('Failed to load todo list.', 'error');
     }
     renderTodoList();
-    if (dom.todoModalEl) dom.todoModalEl.classList.remove('hidden');
+    openModal(dom.todoModalEl, closeTodoModal, { focus: dom.btnAddTodoEl, backdrop: true });
 }
 
 export function closeTodoModal() {
-    if (dom.todoModalEl) dom.todoModalEl.classList.add('hidden');
+    closeModal(dom.todoModalEl);
 }
 
 async function saveTodo() {
@@ -62,7 +62,7 @@ async function todoDeleteAll() {
         showToast('No todos to delete.', 'info');
         return;
     }
-    const confirmed = await showConfirm('Delete All Todos', `Are you sure you want to delete all ${todoItems.length} todos?`);
+    const confirmed = await showConfirm('Delete All Todos', `Are you sure you want to delete all ${todoItems.length} todos?`, { danger: true, confirmLabel: 'Delete all' });
     if (!confirmed) return;
     todoItems = [];
     renderTodoList();
@@ -163,7 +163,7 @@ function renderTodoList() {
         const delBtn = iconButton('trash-2', 'Delete', 'icon-btn-small del-btn');
         delBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const confirmed = await showConfirm('Delete Todo', `Are you sure you want to delete "${item.content}"?`);
+            const confirmed = await showConfirm('Delete Todo', `Are you sure you want to delete "${item.content}"?`, { danger: true, confirmLabel: 'Delete' });
             if (!confirmed) return;
             todoItems.splice(index, 1);
             renderTodoList();
@@ -200,6 +200,7 @@ function startTodoEdit(index) {
             e.preventDefault();
             contentEl.blur();
         } else if (e.key === 'Escape') {
+            e.preventDefault(); // keeps the dialog open
             contentEl.removeEventListener('blur', onBlur);
             finish(false);
         }

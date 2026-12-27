@@ -1,7 +1,7 @@
 import { state, getActiveWorkDir } from './state.js';
 import { dom, addClick } from './dom.js';
 import { apiGet, apiPost, isWails } from './api.js';
-import { showToast } from './ui.js';
+import { showToast, openModal, closeModal, markOpen } from './ui.js';
 import { icon, iconButton, setIcon } from './icons.js';
 
 let gitPollTimer = null;
@@ -65,9 +65,13 @@ function initGitPanelResizer() {
     const resizer = document.getElementById('git-panel-resizer');
     if (!resizer || !dom.gitPanelEl) return;
 
+    const savedWidth = parseInt(localStorage.getItem('pmux_git_panel_width'), 10);
+    if (savedWidth) dom.gitPanelEl.style.width = `${savedWidth}px`;
+
     let isResizing = false;
 
     resizer.addEventListener('mousedown', (e) => {
+        e.preventDefault();
         isResizing = true;
         resizer.classList.add('dragging');
         document.body.style.cursor = 'ew-resize';
@@ -85,6 +89,7 @@ function initGitPanelResizer() {
     document.addEventListener('mouseup', () => {
         if (isResizing) {
             isResizing = false;
+            localStorage.setItem('pmux_git_panel_width', dom.gitPanelEl.offsetWidth);
             resizer.classList.remove('dragging');
             document.body.style.cursor = '';
             document.body.style.userSelect = '';
@@ -1288,7 +1293,7 @@ async function showDiff(workDir, path) {
         dom.gitDiffPathEl.textContent = path;
         dom.gitDiffContentEl.textContent = `Error: ${e.message || e}`;
         clearDiffMinimap();
-        dom.gitDiffViewEl.classList.remove('hidden');
+        openModal(dom.gitDiffViewEl, closeDiffView, { focus: dom.gitDiffContentEl });
         return;
     }
     if (seq !== diffRequestSeq) return;
@@ -1314,11 +1319,11 @@ async function showDiff(workDir, path) {
             parts.push('=== Unstaged ===\n' + res.unstaged);
         }
         renderGitDiff(dom.gitDiffContentEl, parts.join('\n'));
-        dom.gitDiffViewEl.classList.remove('hidden');
+        openModal(dom.gitDiffViewEl, closeDiffView, { focus: dom.gitDiffContentEl });
         buildDiffMinimap(dom.gitDiffContentEl);
         if (wasHidden) scrollDiffToFirstChange(dom.gitDiffContentEl);
     }
-    dom.gitDiffViewEl.classList.remove('hidden');
+    openModal(dom.gitDiffViewEl, closeDiffView, { focus: dom.gitDiffContentEl });
     updateDiffMinimapViewport();
 }
 
@@ -1479,7 +1484,7 @@ async function showCommitDetail(workDir, hash) {
     dom.gitCommitContentEl.dataset.renderedFor = '';
     // Show the modal immediately with a loading overlay: large commits can
     // take a while to read and diff on the backend.
-    dom.gitCommitViewEl.classList.remove('hidden');
+    openModal(dom.gitCommitViewEl, closeDiffView, { focus: dom.gitCommitContentEl });
     setCommitLoading(true, 'Loading commit changes…');
 
     let res;
@@ -1564,9 +1569,9 @@ export function closeDiffView() {
     selectedCommitHash = null;
     commitDetail = null;
     commitSelectedPath = null;
-    if (dom.gitDiffViewEl) dom.gitDiffViewEl.classList.add('hidden');
+    if (dom.gitDiffViewEl) closeModal(dom.gitDiffViewEl);
     if (dom.gitDiffContentEl) dom.gitDiffContentEl.textContent = '';
-    if (dom.gitCommitViewEl) dom.gitCommitViewEl.classList.add('hidden');
+    if (dom.gitCommitViewEl) closeModal(dom.gitCommitViewEl);
     if (dom.gitCommitContentEl) {
         dom.gitCommitContentEl.textContent = '';
         dom.gitCommitContentEl.dataset.renderedFor = '';
@@ -1592,18 +1597,16 @@ function showOpOutput(res) {
     dom.gitOpOutputEl.scrollTop = dom.gitOpOutputEl.scrollHeight;
 }
 
-export function initGitEvents() {
-    addClick('btn-toggle-git', () => {
-        dom.gitPanelEl.classList.toggle('hidden');
-        if (!dom.gitPanelEl.classList.contains('hidden')) {
-            forceGitStatusRefresh();
-        }
-    });
+export function toggleGitPanel() {
+    const open = dom.gitPanelEl.classList.toggle('hidden') === false;
+    markOpen(dom.gitPanelEl, open);
+    if (open) forceGitStatusRefresh();
+    else setGitPanelLoading(false);
+}
 
-    addClick('btn-close-git', () => {
-        dom.gitPanelEl.classList.add('hidden');
-        setGitPanelLoading(false);
-    });
+export function initGitEvents() {
+    addClick('btn-toggle-git', toggleGitPanel);
+    addClick('btn-close-git', toggleGitPanel);
 
     addClick('btn-git-refresh', () => {
         gitLogForceReload = true;
@@ -1627,19 +1630,6 @@ export function initGitEvents() {
     addClick('btn-close-diff', closeDiffView);
     addClick('btn-close-commit', closeDiffView);
 
-    document.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape') return;
-        if (dom.gitDiffViewEl && !dom.gitDiffViewEl.classList.contains('hidden')) closeDiffView();
-        else if (dom.gitCommitViewEl && !dom.gitCommitViewEl.classList.contains('hidden')) closeDiffView();
-    });
-
-    [dom.gitDiffViewEl, dom.gitCommitViewEl].forEach(el => {
-        if (!el) return;
-        el.addEventListener('click', (e) => {
-            if (e.target === el) closeDiffView();
-        });
-    });
-
     if (dom.gitDiffContentEl) {
         dom.gitDiffContentEl.addEventListener('scroll', () => updateDiffMinimapViewport('diff'));
     }
@@ -1652,6 +1642,7 @@ export function initGitEvents() {
     // Focus the diff area when a commit opens so keyboard scrolling works
     // without clicking into it first.
     dom.gitCommitContentEl?.setAttribute('tabindex', '0');
+    dom.gitDiffContentEl?.setAttribute('tabindex', '0');
     // Minimap click: jump proportionally. Minimap hunk segments handle their
     // own click (with stopPropagation) to land exactly on the hunk.
     [[dom.gitDiffMinimapEl, 'diff'], [dom.gitCommitMinimapEl, 'commit']].forEach(([minimap, target]) => {

@@ -85,6 +85,6 @@ export function iconButton(name, label, className, size = 14) {
 export function hydrateIcons(root = document) {
     root.querySelectorAll('[data-icon]').forEach(el => {
         setIcon(el, el.dataset.icon, Number(el.dataset.iconSize) || 16);
-        if (!el.textContent.trim() && el.title) el.setAttribute('aria-label', el.title);
+        if (!el.hasAttribute('aria-label') && !el.textContent.trim() && el.title) el.setAttribute('aria-label', el.title);
     });
 }

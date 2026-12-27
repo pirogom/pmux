@@ -1,6 +1,6 @@
 import { state, getActiveTab, setActiveTab, layoutLeafIds } from './state.js';
 import { apiPost } from './api.js';
-import { showToast, showConfirm } from './ui.js';
+import { showToast, showConfirm, focusActiveTerminal } from './ui.js';
 import { icon, iconButton, setLabel } from './icons.js';
 import { refreshSessions, attachToSession } from './workspace.js';
 import { PANE_DRAG_TYPE, endPaneDrag, zoomedPaneId } from './pane.js';
@@ -73,6 +73,7 @@ export function renderTabBar() {
             tabEl.appendChild(iconButton('x', 'Close Tab', 'tab-close', 14));
         }
         bar.appendChild(tabEl);
+        if (tab === current) requestAnimationFrame(() => tabEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
     });
 
     bar.appendChild(iconButton('plus', 'New Tab', 'tab-add', 16));
@@ -84,11 +85,6 @@ function marker(className, iconName, title) {
     el.appendChild(icon(iconName, 12));
     setLabel(el, title);
     return el;
-}
-
-// The tab bar takes keyboard focus when used; hand it back to the terminal.
-function focusActiveTerminal() {
-    state.activePanesMap.get(state.activePaneId)?.term.focus();
 }
 
 function selectTab(tabId) {
@@ -140,7 +136,7 @@ async function closeTab(tabId) {
     const index = sess.tabs.findIndex(t => t.id === tabId);
     if (index === -1) return;
     const label = tabLabel(sess.tabs[index], index);
-    const confirmed = await showConfirm('Close Tab', `Close "${label}" and all of its terminals?`);
+    const confirmed = await showConfirm('Close Tab', `Close "${label}" and all of its terminals?`, { danger: true, confirmLabel: 'Close' });
     if (!confirmed) return;
     try {
         await apiPost('/api/sessions/tabs/close', { sessionId: sess.id, tabId });
@@ -263,6 +259,19 @@ export function initTabEvents() {
         if (e.target.closest('.tab-close')) closeTab(tabEl.dataset.tabId);
         else selectTab(tabEl.dataset.tabId);
     });
+    // Middle click closes, like in a browser. Its mousedown would start the
+    // browser's automatic scrolling.
+    bar.addEventListener('mousedown', (e) => {
+        if (e.button === 1) e.preventDefault();
+    });
+    bar.addEventListener('auxclick', (e) => {
+        const tabEl = e.target.closest('.tab');
+        if (e.button === 1 && tabEl && state.activeSession?.tabs.length > 1) closeTab(tabEl.dataset.tabId);
+    });
+    // The wheel scrolls a bar with more tabs than fit.
+    bar.addEventListener('wheel', (e) => {
+        if (!e.deltaX) bar.scrollLeft += e.deltaY;
+    }, { passive: true });
     bar.addEventListener('dblclick', (e) => {
         const tabEl = e.target.closest('.tab');
         if (tabEl && !e.target.closest('.tab-close')) startRenaming(tabEl);

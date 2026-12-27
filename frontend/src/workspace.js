@@ -5,12 +5,14 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { state, getActiveTab, findTabByPane, layoutLeafIds, saveActiveTabs } from './state.js';
 import { renderTabBar, initTabEvents } from './tabs.js';
 import {
-    createPaneHeader, addPaneDropTarget, initPaneEvents, dismissPaneMenu,
+    createPaneHeader, addPaneDropTarget, initPaneEvents,
     zoomedPaneId, updatePaneTitle
 } from './pane.js';
 import { dom, addClick } from './dom.js';
 import { apiGet, apiPost, serverWsUrl } from './api.js';
-import { showToast, showConfirm, fallbackCopyTextToClipboard } from './ui.js';
+import { showToast, showConfirm, fallbackCopyTextToClipboard, makeActivatable } from './ui.js';
+import { openMenu, closeMenu } from './menu.js';
+import { showStartScreen, noteRecentProfile } from './start.js';
 import { icon, iconButton } from './icons.js';
 import { reflowAllPanes, applyViewportClip, sendViewportResize, measureViewport } from './viewport.js';
 import { closeTodoModal } from './todo.js';
@@ -54,6 +56,8 @@ export async function refreshSessions() {
             }
         } else if (state.sessions.length > 0) {
             attachToSession(state.sessions[0].id);
+        } else {
+            showEmptyState();
         }
 
         renderSessionList();
@@ -105,6 +109,7 @@ export function renderSessionList() {
         if (state.activeSession && state.activeSession.id === sess.id) {
             li.classList.add('active');
         }
+        makeActivatable(li);
         li.addEventListener('click', () => attachToSession(sess.id));
         delBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
@@ -115,7 +120,7 @@ export function renderSessionList() {
 }
 
 async function closeSession(sessionId, sessionName) {
-    const confirmed = await showConfirm('Close Session', `Are you sure you want to close "${sessionName}"?`);
+    const confirmed = await showConfirm('Close Session', `Close "${sessionName}" and all of its terminals?`, { danger: true, confirmLabel: 'Close' });
     if (!confirmed) return;
 
     try {
@@ -129,21 +134,6 @@ async function closeSession(sessionId, sessionName) {
         const sess = state.sessions.find(s => s.id === sessionId);
         if (sess && sess.panes) {
             Object.keys(sess.panes).forEach(paneId => disposePane(paneId));
-        }
-
-        if (state.activeSession && state.activeSession.id === sessionId) {
-            state.activeSession = null;
-            state.activePaneId = null;
-            dismissPaneMenu();
-            closeHiddenDropdown();
-            dom.terminalWorkspaceEl.innerHTML = '';
-            renderTabBar();
-            dom.emptyStateEl.style.display = 'flex';
-            dom.activeSessionTitleEl.textContent = 'No Active Session';
-            if (dom.btnRenameSessionEl) dom.btnRenameSessionEl.classList.add('hidden');
-            if (dom.btnOpenWorkFolderEl) dom.btnOpenWorkFolderEl.classList.add('hidden');
-            if (dom.btnRefreshSessionPanesEl) dom.btnRefreshSessionPanesEl.classList.add('hidden');
-            updateHiddenPanesToolbar();
         }
 
         await refreshSessions();
@@ -246,6 +236,7 @@ export async function createSessionFromProfile(prof) {
             data = await apiPost('/api/sessions', req);
         }
 
+        noteRecentProfile(prof.id);
         await refreshSessions();
         if (data && data.session) {
             attachToSession(data.session.id);
@@ -301,14 +292,12 @@ export function showEmptyState() {
     // No session remains, so every cached terminal can be released.
     [...state.activePanesMap.keys()].forEach(disposePane);
     closeTodoModal();
-    dismissPaneMenu();
-    closeHiddenDropdown();
+    closeMenu();
     setSessionTitle('No Active Session');
     if (dom.btnRenameSessionEl) dom.btnRenameSessionEl.classList.add('hidden');
     if (dom.btnOpenWorkFolderEl) dom.btnOpenWorkFolderEl.classList.add('hidden');
     if (dom.btnRefreshSessionPanesEl) dom.btnRefreshSessionPanesEl.classList.add('hidden');
-    if (dom.terminalWorkspaceEl) dom.terminalWorkspaceEl.innerHTML = '';
-    if (dom.emptyStateEl) dom.emptyStateEl.style.display = 'flex';
+    showStartScreen();
     updateHiddenPanesToolbar();
     renderSessionList();
     renderTabBar();
@@ -339,10 +328,8 @@ export async function attachToSession(sessionId) {
     pruneHiddenPanes(sess);
 
     renderTabBar();
-    dom.emptyStateEl.style.display = 'none';
     renderWorkspace(sess);
-    dismissPaneMenu();
-    closeHiddenDropdown();
+    closeMenu();
     updateHiddenPanesToolbar();
     focusTabPane(sess, getActiveTab(sess)?.activePaneId);
 
@@ -682,7 +669,7 @@ function findNextVisiblePaneId(sess, excludeId) {
 export function rerenderActiveLayout() {
     const sess = state.activeSession;
     if (!sess) return;
-    dismissPaneMenu();
+    closeMenu();
     renderWorkspace(sess);
     updateHiddenPanesToolbar();
     focusTabPane(sess, state.activePaneId);
@@ -770,13 +757,10 @@ function createAllPanesHiddenPlaceholder(sess) {
     return ph;
 }
 
-// --- Hidden Panes Toolbar Dropdown ---
+// --- Hidden Panes Menu ---
 //
-// The top toolbar "Hidden" button carries a count badge and opens a small
-// dropdown listing the hidden panes of the active session, so restoring them
-// never covers terminal content (the previous bottom bar did).
-
-let hiddenDropdownEl = null;
+// While the shown tab has hidden panes, the toolbar has a button with their
+// number that opens a menu to show them again.
 
 function getActiveHiddenPaneIds() {
     const sess = state.activeSession;
@@ -785,118 +769,21 @@ function getActiveHiddenPaneIds() {
     return getHiddenPaneIds(sess.id).filter(pid => !!sess.panes[pid] && tabPaneIds.has(pid));
 }
 
-// updateHiddenPanesToolbar refreshes the badge count and the open dropdown.
 function updateHiddenPanesToolbar() {
     const count = getActiveHiddenPaneIds().length;
-    if (dom.hiddenBtnBadgeEl) {
-        dom.hiddenBtnBadgeEl.textContent = String(count);
-        dom.hiddenBtnBadgeEl.classList.toggle('hidden', count === 0);
-    }
-    if (hiddenDropdownEl) {
-        renderHiddenDropdownContent();
-    }
+    dom.hiddenBtnBadgeEl.textContent = String(count);
+    dom.hiddenBtnBadgeEl.classList.toggle('hidden', count === 0);
+    dom.btnToggleHiddenPanesEl.classList.toggle('hidden', count === 0);
 }
 
-function renderHiddenDropdownContent() {
-    if (!hiddenDropdownEl) return;
-    hiddenDropdownEl.innerHTML = '';
-
-    const header = document.createElement('div');
-    header.className = 'hidden-dropdown-header';
-    header.textContent = 'Hidden Panes';
-    hiddenDropdownEl.appendChild(header);
-
-    const sess = state.activeSession;
-    const hiddenIds = getActiveHiddenPaneIds();
-
-    if (!sess) {
-        const empty = document.createElement('div');
-        empty.className = 'hidden-dropdown-empty';
-        empty.textContent = 'No active session';
-        hiddenDropdownEl.appendChild(empty);
-        return;
-    }
-    if (hiddenIds.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'hidden-dropdown-empty';
-        empty.textContent = 'No hidden panes';
-        hiddenDropdownEl.appendChild(empty);
-        return;
-    }
-
-    hiddenIds.forEach(paneId => {
-        const pane = sess.panes[paneId];
-        const row = document.createElement('div');
-        row.className = 'hidden-pane-row';
-
-        const label = document.createElement('span');
-        label.className = 'hidden-pane-label';
-        label.textContent = describePane(pane);
-        label.title = (pane && (pane.workDir || pane.command)) || paneId;
-
-        const showBtn = document.createElement('button');
-        showBtn.className = 'hidden-pane-show-btn';
-        showBtn.textContent = 'Show';
-        showBtn.title = 'Show this pane again';
-        showBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            restorePane(paneId);
-        });
-
-        row.appendChild(label);
-        row.appendChild(showBtn);
-        hiddenDropdownEl.appendChild(row);
-    });
-
-    if (hiddenIds.length > 1) {
-        const showAllBtn = document.createElement('button');
-        showAllBtn.className = 'hidden-pane-show-all-btn';
-        showAllBtn.textContent = 'Show all';
-        showAllBtn.title = 'Show all hidden panes';
-        showAllBtn.addEventListener('click', () => restoreAllPanes());
-        hiddenDropdownEl.appendChild(showAllBtn);
-    }
-}
-
-function closeHiddenDropdown() {
-    if (!hiddenDropdownEl) return;
-    document.removeEventListener('mousedown', onHiddenDropdownOutside, true);
-    document.removeEventListener('keydown', onHiddenDropdownKey);
-    hiddenDropdownEl.remove();
-    hiddenDropdownEl = null;
-}
-
-function onHiddenDropdownOutside(e) {
-    if (!hiddenDropdownEl) return;
-    if (hiddenDropdownEl.contains(e.target)) return;
-    if (dom.btnToggleHiddenPanesEl && dom.btnToggleHiddenPanesEl.contains(e.target)) return; // toggle handles it
-    closeHiddenDropdown();
-}
-
-function onHiddenDropdownKey(e) {
-    if (e.key === 'Escape') closeHiddenDropdown();
-}
-
-function toggleHiddenPanesDropdown() {
-    if (hiddenDropdownEl) {
-        closeHiddenDropdown();
-        return;
-    }
-    hiddenDropdownEl = document.createElement('div');
-    hiddenDropdownEl.className = 'hidden-dropdown';
-    renderHiddenDropdownContent();
-    document.body.appendChild(hiddenDropdownEl);
-
-    // Anchor below the toolbar button, right-aligned with it.
-    const btn = dom.btnToggleHiddenPanesEl;
-    if (btn) {
-        const r = btn.getBoundingClientRect();
-        hiddenDropdownEl.style.top = `${r.bottom + 6}px`;
-        hiddenDropdownEl.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
-    }
-
-    setTimeout(() => document.addEventListener('mousedown', onHiddenDropdownOutside, true), 0);
-    document.addEventListener('keydown', onHiddenDropdownKey);
+function openHiddenPanesMenu() {
+    const panes = state.activeSession?.panes || {};
+    const ids = getActiveHiddenPaneIds();
+    const items = [{ header: 'Hidden panes' }, ...ids.map(id => ({
+        icon: 'eye', label: describePane(panes[id]), run: () => restorePane(id)
+    }))];
+    if (ids.length > 1) items.push({ separator: true }, { icon: 'eye', label: 'Show all', run: restoreAllPanes });
+    openMenu(items, { anchor: dom.btnToggleHiddenPanesEl });
 }
 
 function initCollapsibleSidebarSections() {
@@ -1389,21 +1276,17 @@ export async function closePane(sessionId, paneId) {
         await refreshSessions();
         if (state.activeSession) {
             attachToSession(state.activeSession.id);
-        } else {
-            dom.terminalWorkspaceEl.innerHTML = '';
-            dom.emptyStateEl.style.display = 'flex';
         }
-        showToast('Pane closed', 'info');
     } catch (e) {
         showToast('Failed to close pane: ' + (e.message || e), 'error');
     }
 }
 
-// isTypingElsewhere reports a text field outside the terminals holding focus.
+// isTypingElsewhere reports a text field, dialog or menu holding focus.
 function isTypingElsewhere() {
     const el = document.activeElement;
     if (!el || el.closest('.pane-element')) return false;
-    return el.matches('input, textarea, select') || el.isContentEditable;
+    return el.matches('input, textarea, select') || el.isContentEditable || !!el.closest('.modal, .menu');
 }
 
 // Focus changes this window announced and has not yet seen echoed back.
@@ -1493,7 +1376,6 @@ export async function splitCurrentPane(direction) {
             attachToSession(state.activeSession.id);
             setActivePane(newPane.id);
             reflowAllPanes();
-            showToast('Pane split successfully', 'success');
         }
     } catch (e) {
         showToast('Failed to split pane: ' + (e.message || e), 'error');
@@ -1540,6 +1422,8 @@ export function initWorkspaceEvents() {
     window.addEventListener('resize', () => {
         reflowAllPanes(true, false);
     });
+    // Panels beside the terminals change their size without a window resize.
+    new ResizeObserver(() => reflowAllPanes()).observe(dom.terminalWorkspaceEl);
 
     const sidebarEl = document.getElementById('sidebar');
     const btnToggleTop = document.getElementById('btn-toggle-sidebar-top');
@@ -1556,12 +1440,6 @@ export function initWorkspaceEvents() {
                     }
                 }
             }
-            
-            // Dispatch resize to adjust xterm.js terminal viewport
-            setTimeout(() => {
-                reflowAllPanes();
-                window.dispatchEvent(new Event('resize'));
-            }, 220);
         });
     }
 
@@ -1586,9 +1464,7 @@ export function initWorkspaceEvents() {
         }
     });
 
-    addClick('btn-toggle-hidden-panes', () => {
-        toggleHiddenPanesDropdown();
-    });
+    addClick('btn-toggle-hidden-panes', openHiddenPanesMenu);
 
     addClick('btn-rename-session', () => startEditingSessionTitle());
     addClick('btn-open-work-folder', () => openWorkFolder());

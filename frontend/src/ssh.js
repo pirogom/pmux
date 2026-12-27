@@ -1,7 +1,7 @@
 import { state } from './state.js';
 import { dom, addClick } from './dom.js';
 import { apiGet, apiPost } from './api.js';
-import { showToast, showConfirm } from './ui.js';
+import { showToast, showConfirm, openModal, closeModal } from './ui.js';
 import { iconButton } from './icons.js';
 
 const DEFAULT_SSH_CLIENT_PATH = 'C:\\Windows\\System32\\OpenSSH\\ssh.exe';
@@ -104,18 +104,17 @@ export async function openSSHManager(sessionId, paneId) {
         // destroy the user's existing (unreadable) address book.
         sshConfig = null;
         sshPaneId = null;
-        if (dom.sshModalEl) dom.sshModalEl.classList.add('hidden');
         return;
     }
     if (dom.sshClientPathInput) {
         dom.sshClientPathInput.value = (sshConfig && sshConfig.clientPath) || DEFAULT_SSH_CLIENT_PATH;
     }
     renderSSHAddressList();
-    dom.sshModalEl.classList.remove('hidden');
+    openModal(dom.sshModalEl, closeSSHManager, { focus: document.getElementById('btn-add-ssh-address'), backdrop: true });
 }
 
 function closeSSHManager() {
-    dom.sshModalEl.classList.add('hidden');
+    closeModal(dom.sshModalEl);
     sshPaneId = null;
 }
 
@@ -162,7 +161,7 @@ function renderSSHAddressList() {
 
         const delBtn = iconButton('trash-2', 'Delete Address', 'icon-btn-small del-btn');
         delBtn.addEventListener('click', async () => {
-            const confirmed = await showConfirm('Delete Address', `Are you sure you want to delete "${addr.name}"?`);
+            const confirmed = await showConfirm('Delete Address', `Are you sure you want to delete "${addr.name}"?`, { danger: true, confirmLabel: 'Delete' });
             if (!confirmed) return;
             sshConfig.addresses = sshConfig.addresses.filter(a => a.id !== addr.id);
             renderSSHAddressList();
@@ -188,13 +187,12 @@ function openSSHAddressModal(addrToEdit) {
     dom.sshAddrDescInput.value = addrToEdit ? (addrToEdit.description || '') : '';
     dom.sshAddrHostInput.value = addrToEdit ? (addrToEdit.host || '') : '';
     dom.sshAddrUserInput.value = addrToEdit ? (addrToEdit.user || '') : '';
-    dom.sshAddressModalEl.classList.remove('hidden');
-    setTimeout(() => dom.sshAddrNameInput.focus(), 50);
+    openModal(dom.sshAddressModalEl, closeSSHAddressModal);
 }
 
 function closeSSHAddressModal() {
     editingSshAddressId = null;
-    dom.sshAddressModalEl.classList.add('hidden');
+    closeModal(dom.sshAddressModalEl);
 }
 
 async function saveSSHAddressFromModal() {
@@ -293,13 +291,12 @@ function openSSHPasswordModal(mode, title, message) {
         dom.sshPassInput.value = '';
         dom.sshPassConfirmInput.value = '';
         dom.sshPassConfirmGroupEl.classList.toggle('hidden', mode !== 'export');
-        dom.sshPassModalEl.classList.remove('hidden');
-        setTimeout(() => dom.sshPassInput.focus(), 50);
+        openModal(dom.sshPassModalEl, cancelSSHPasswordModal);
     });
 }
 
 function cancelSSHPasswordModal() {
-    dom.sshPassModalEl.classList.add('hidden');
+    closeModal(dom.sshPassModalEl);
     if (sshPassResolve) {
         sshPassResolve(null);
         sshPassResolve = null;
@@ -321,7 +318,7 @@ function confirmSSHPasswordModal() {
         showToast('Please enter the password', 'error');
         return;
     }
-    dom.sshPassModalEl.classList.add('hidden');
+    closeModal(dom.sshPassModalEl);
     if (sshPassResolve) {
         sshPassResolve(pwd);
         sshPassResolve = null;
@@ -465,37 +462,4 @@ export function initSshEvents() {
     addClick('btn-close-ssh-pass-modal', cancelSSHPasswordModal);
     addClick('btn-cancel-ssh-pass', cancelSSHPasswordModal);
     addClick('btn-ok-ssh-pass', confirmSSHPasswordModal);
-    if (dom.sshPassInput) {
-        dom.sshPassInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                confirmSSHPasswordModal();
-            } else if (e.key === 'Escape') {
-                e.preventDefault();
-                cancelSSHPasswordModal();
-            }
-        });
-    }
-    if (dom.sshPassConfirmInput) {
-        dom.sshPassConfirmInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                confirmSSHPasswordModal();
-            }
-        });
-    }
-    if (dom.sshAddressModalEl) {
-        dom.sshAddressModalEl.addEventListener('click', (e) => {
-            if (e.target === dom.sshAddressModalEl) {
-                closeSSHAddressModal();
-            }
-        });
-    }
-    if (dom.sshModalEl) {
-        dom.sshModalEl.addEventListener('click', (e) => {
-            if (e.target === dom.sshModalEl) {
-                closeSSHManager();
-            }
-        });
-    }
 }

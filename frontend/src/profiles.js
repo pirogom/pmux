@@ -1,7 +1,8 @@
 import { state } from './state.js';
 import { dom, addClick } from './dom.js';
 import { apiGet, apiPost } from './api.js';
-import { showToast, showConfirm } from './ui.js';
+import { showToast, showConfirm, openModal, closeModal, makeActivatable } from './ui.js';
+import { renderStartScreen } from './start.js';
 import { icon, iconButton } from './icons.js';
 import { applyGitPollInterval } from './git.js';
 import { createSessionFromProfile } from './workspace.js';
@@ -129,6 +130,7 @@ export async function refreshConfigAndProfiles() {
         state.profiles = loaded || [];
         state.profileFolders = folders || [];
         renderProfileList();
+        renderStartScreen();
     } catch (e) {
         console.error('Failed to load profiles:', e);
     }
@@ -188,6 +190,7 @@ function renderFolderItem(folder, profiles) {
         name, count, itemActions(delBtn)
     );
 
+    makeActivatable(li);
     li.addEventListener('click', (e) => {
         if (e.target.closest('.item-actions')) return;
         if (e.target.closest('.folder-name')) return;
@@ -231,6 +234,7 @@ function renderProfileItem(prof, inFolder = false) {
     const editBtn = iconButton('pencil', 'Edit Profile', 'icon-btn-small edit-btn');
     const delBtn = iconButton('trash-2', 'Delete Profile', 'icon-btn-small del-btn');
     li.append(icon('square-terminal', 14), name, itemActions(editBtn, delBtn));
+    makeActivatable(li);
     li.addEventListener('click', () => createSessionFromProfile(prof));
     editBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -500,7 +504,8 @@ async function addFolder() {
 async function deleteFolder(folder) {
     const confirmed = await showConfirm(
         'Delete Folder',
-        `Delete folder "${folder.name}"?\nProfiles inside it will be moved out to the root list.`
+        `Delete folder "${folder.name}"?\nProfiles inside it will be moved out to the root list.`,
+        { danger: true, confirmLabel: 'Delete' }
     );
     if (!confirmed) return;
     try {
@@ -517,7 +522,7 @@ async function deleteFolder(folder) {
 }
 
 async function deleteProfile(id) {
-    const confirmed = await showConfirm('Delete Profile', 'Are you sure you want to delete this profile?');
+    const confirmed = await showConfirm('Delete Profile', 'Are you sure you want to delete this profile?', { danger: true, confirmLabel: 'Delete' });
     if (!confirmed) return;
     try {
         if (window.go && window.go.main && window.go.main.App && window.go.main.App.DeleteProfile) {
@@ -533,7 +538,7 @@ async function deleteProfile(id) {
 }
 
 export async function openProfileModal(profToEdit = null) {
-    dom.profileModalEl.classList.remove('hidden');
+    openModal(dom.profileModalEl, closeProfileModal);
     dom.presetButtonsEl.innerHTML = '';
 
     const modalTitle = document.getElementById('modal-title');
@@ -587,7 +592,7 @@ export async function openProfileModal(profToEdit = null) {
 
 export function closeProfileModal() {
     editingProfileId = null;
-    dom.profileModalEl.classList.add('hidden');
+    closeModal(dom.profileModalEl);
 }
 
 async function saveProfileFromModal() {
@@ -631,15 +636,6 @@ async function saveProfileFromModal() {
 
 export function initProfileEvents() {
     setupListDropTarget();
-
-    addClick('btn-new-session-quick', () => {
-        if (state.profiles.length > 0) {
-            createSessionFromProfile(state.profiles[0]);
-        } else {
-            showToast('Please create a profile first', 'info');
-            openProfileModal();
-        }
-    });
 
     addClick('btn-add-profile', () => openProfileModal());
     addClick('btn-add-folder', () => addFolder());

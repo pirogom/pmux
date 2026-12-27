@@ -1,6 +1,7 @@
 import { state, getActiveTab, findTabByPane, layoutLeafIds } from './state.js';
 import { showToast, showConfirm } from './ui.js';
-import { icon, iconButton } from './icons.js';
+import { iconButton } from './icons.js';
+import { openMenu } from './menu.js';
 import { openSSHManager } from './ssh.js';
 import {
     setActivePane, hidePane, closePane, swapPanes, splitCurrentPane,
@@ -26,7 +27,6 @@ const DROP_CLASSES = ['drop-left', 'drop-right', 'drop-top', 'drop-bottom', 'dro
 const EDGE = 0.25; // share of a pane that counts as an edge drop zone
 
 let dragSourceId = null;
-let closeMenuFn = null;
 
 // --- Zoom ---
 
@@ -89,7 +89,7 @@ function headerButton(iconName, title, onClick) {
 }
 
 async function confirmClose(sessionId, paneId) {
-    if (await showConfirm('Close Terminal', 'Are you sure you want to close this terminal pane?')) {
+    if (await showConfirm('Close Terminal', 'Close this pane? The program running in it will be ended.', { danger: true, confirmLabel: 'Close' })) {
         await closePane(sessionId, paneId);
     }
 }
@@ -113,10 +113,7 @@ export function createPaneHeader(paneEl, sess, paneId, zoomed) {
     zoom.classList.toggle('on', zoomed);
     buttons.appendChild(zoom);
     buttons.appendChild(headerButton('eye-off', 'Hide Pane', () => hidePane(paneId)));
-    buttons.appendChild(headerButton('ellipsis', 'Pane Menu', (btn) => {
-        const r = btn.getBoundingClientRect();
-        openPaneMenu(paneId, r.left, r.bottom + 4);
-    }));
+    buttons.appendChild(headerButton('ellipsis', 'Pane Menu', (btn) => openPaneMenu(paneId, { anchor: btn })));
     const close = headerButton('x', 'Close Terminal', () => confirmClose(sess.id, paneId));
     close.classList.add('pane-btn-close');
     buttons.appendChild(close);
@@ -127,7 +124,7 @@ export function createPaneHeader(paneEl, sess, paneId, zoomed) {
     });
     header.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        openPaneMenu(paneId, e.clientX, e.clientY);
+        openPaneMenu(paneId, { x: e.clientX, y: e.clientY });
     });
     header.addEventListener('dragstart', (e) => {
         dragSourceId = paneId;
@@ -186,10 +183,6 @@ export function addPaneDropTarget(paneEl, paneId) {
 
 // --- Context Menu ---
 
-export function dismissPaneMenu() {
-    if (closeMenuFn) closeMenuFn();
-}
-
 function positionLabels(tab) {
     const labels = new Map();
     const walk = (node, prefix) => {
@@ -204,59 +197,32 @@ function positionLabels(tab) {
     return labels;
 }
 
-export function openPaneMenu(paneId, x, y) {
-    dismissPaneMenu();
+export function openPaneMenu(paneId, position) {
     const sess = state.activeSession;
     const tab = getActiveTab(sess);
     if (!tab || !sess.panes[paneId]) return;
 
-    const menu = document.createElement('div');
-    menu.className = 'move-pane-menu';
-    const header = (text) => {
-        const el = document.createElement('div');
-        el.className = 'move-pane-menu-header';
-        el.textContent = text;
-        menu.appendChild(el);
-    };
-    const item = (iconName, text, onClick, tag) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'move-pane-menu-item';
-        if (iconName) btn.appendChild(icon(iconName, 14));
-        if (tag) {
-            const tagEl = document.createElement('span');
-            tagEl.className = 'move-pane-menu-pos';
-            tagEl.textContent = tag;
-            btn.appendChild(tagEl);
-        }
-        const label = document.createElement('span');
-        label.className = 'move-pane-menu-label';
-        label.textContent = text;
-        btn.appendChild(label);
-        btn.addEventListener('click', () => {
-            dismissPaneMenu();
-            onClick();
-        });
-        menu.appendChild(btn);
-    };
     const split = (direction) => {
         setActivePane(paneId);
         splitCurrentPane(direction);
     };
-
-    item(zoomedPaneId(sess, tab) ? 'minimize-2' : 'maximize-2', zoomedPaneId(sess, tab) ? 'Unzoom' : 'Zoom', () => toggleZoom(paneId));
-    item('columns-2', 'Split right', () => split('vertical'));
-    item('rows-2', 'Split down', () => split('horizontal'));
-    item('eye-off', 'Hide', () => hidePane(paneId));
-    item('server', 'SSH Manager', () => openSSHManager(sess.id, paneId));
-    item('x', 'Close', () => confirmClose(sess.id, paneId));
+    const zoomed = zoomedPaneId(sess, tab);
+    const items = [
+        { icon: zoomed ? 'minimize-2' : 'maximize-2', label: zoomed ? 'Unzoom' : 'Zoom', run: () => toggleZoom(paneId) },
+        { icon: 'columns-2', label: 'Split right', run: () => split('vertical') },
+        { icon: 'rows-2', label: 'Split down', run: () => split('horizontal') },
+        { icon: 'eye-off', label: 'Hide', run: () => hidePane(paneId) },
+        { icon: 'server', label: 'SSH Manager', run: () => openSSHManager(sess.id, paneId) },
+    ];
 
     const positions = positionLabels(tab);
     const others = layoutLeafIds(tab.layout)
         .filter(id => id !== paneId && sess.panes[id] && !isPaneHidden(sess.id, id));
     if (others.length > 0) {
-        header('Swap with:');
-        others.forEach(id => item('arrow-left-right', describePane(sess.panes[id]), () => swapPanes(paneId, id), positions.get(id)));
+        items.push({ header: 'Swap with' });
+        others.forEach(id => items.push({
+            icon: 'arrow-left-right', label: describePane(sess.panes[id]), hint: positions.get(id), run: () => swapPanes(paneId, id)
+        }));
     }
 
     // Other tabs, and a new one unless the pane is already alone in its tab.
@@ -265,38 +231,22 @@ export function openPaneMenu(paneId, x, y) {
         .filter(t => t.id !== findTabByPane(sess, paneId)?.id);
     if (layoutLeafIds(tab.layout).length > 1) tabTargets.push({ id: '', icon: 'plus', label: 'New tab' });
     if (tabTargets.length > 0) {
-        header('Move to tab:');
-        tabTargets.forEach(t => item(t.icon, t.label, () => movePaneToTab(paneId, t.id)));
+        items.push({ header: 'Move to tab' });
+        tabTargets.forEach(t => items.push({ icon: t.icon, label: t.label, run: () => movePaneToTab(paneId, t.id) }));
     }
 
-    header('Move focus with:');
-    NAV_MODES.forEach(mode => item(navMode() === mode.id ? 'check' : 'circle', mode.label, () => {
-        localStorage.setItem(NAV_KEY, mode.id);
-        showToast(`Pane focus keys: ${mode.label}`, 'info');
+    items.push({ header: 'Move focus with' });
+    NAV_MODES.forEach(mode => items.push({
+        icon: navMode() === mode.id ? 'check' : 'circle',
+        label: mode.label,
+        run: () => {
+            localStorage.setItem(NAV_KEY, mode.id);
+            showToast(`Pane focus keys: ${mode.label}`, 'info');
+        }
     }));
 
-    // Keep the menu inside the window.
-    document.body.appendChild(menu);
-    const rect = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - rect.width - 4))}px`;
-    menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - rect.height - 4))}px`;
-
-    const onMouseDown = (e) => {
-        if (!menu.contains(e.target)) dismissPaneMenu();
-    };
-    const onKeyDown = (e) => {
-        if (e.key === 'Escape') dismissPaneMenu();
-    };
-    setTimeout(() => {
-        if (closeMenuFn) document.addEventListener('mousedown', onMouseDown, true);
-    }, 0);
-    document.addEventListener('keydown', onKeyDown);
-    closeMenuFn = () => {
-        document.removeEventListener('mousedown', onMouseDown, true);
-        document.removeEventListener('keydown', onKeyDown);
-        menu.remove();
-        closeMenuFn = null;
-    };
+    items.push({ separator: true }, { icon: 'x', label: 'Close', danger: true, run: () => confirmClose(sess.id, paneId) });
+    openMenu(items, position);
 }
 
 // --- Keyboard ---

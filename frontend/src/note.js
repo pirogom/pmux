@@ -3,7 +3,7 @@ import 'quill/dist/quill.snow.css';
 import { getActiveWorkDir } from './state.js';
 import { dom, addClick } from './dom.js';
 import { apiPost } from './api.js';
-import { showToast, showConfirm } from './ui.js';
+import { showToast, showConfirm, openModal, closeModal, makeActivatable } from './ui.js';
 import { icon, iconButton } from './icons.js';
 
 // --- Notes ---
@@ -115,7 +115,7 @@ export async function openNoteModal() {
     activeNoteId = noteItems[0].id;
     renderNoteList();
     renderActiveNote();
-    if (dom.noteModalEl) dom.noteModalEl.classList.remove('hidden');
+    openModal(dom.noteModalEl, closeNoteModal, { backdrop: true });
     if (created) {
         await flushNoteSave();
     }
@@ -124,8 +124,7 @@ export async function openNoteModal() {
 
 export function closeNoteModal() {
     flushNoteSave();
-    if (dom.noteTitleInput) dom.noteTitleInput.blur();
-    if (dom.noteModalEl) dom.noteModalEl.classList.add('hidden');
+    closeModal(dom.noteModalEl);
 }
 
 function scheduleNoteSave() {
@@ -182,6 +181,7 @@ function renderNoteList() {
         });
         row.appendChild(delBtn);
 
+        makeActivatable(row);
         row.addEventListener('click', () => selectNote(item.id));
         dom.noteListEl.appendChild(row);
     });
@@ -224,7 +224,7 @@ async function noteAddItem() {
 async function deleteNote(id) {
     const target = noteItems.find(n => n.id === id);
     if (!target) return;
-    const confirmed = await showConfirm('Delete Note', 'Are you sure you want to delete this note?');
+    const confirmed = await showConfirm('Delete Note', 'Are you sure you want to delete this note?', { danger: true, confirmLabel: 'Delete' });
     if (!confirmed) return;
     const index = noteItems.findIndex(n => n.id === id);
     noteItems.splice(index, 1);

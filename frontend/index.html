@@ -15,7 +15,6 @@
                     <span class="brand-icon" data-icon="zap" data-icon-size="18"></span>
                     <span class="brand-name">pmux</span>
                 </div>
-                <button id="btn-shutdown-server" class="btn-shutdown" title="Shutdown pmux server">SHUTDOWN</button>
             </div>
 
             <!-- Profiles List & Add Profile Button -->
@@ -23,7 +22,7 @@
                 <div id="header-profiles" class="sidebar-section-header collapsible" title="Toggle Profiles">
                     <div class="sidebar-section-title-wrapper">
                         <span class="chevron-icon" data-icon="chevron-down" data-icon-size="14"></span>
-                        <span class="sidebar-section-title">PROFILES</span>
+                        <span class="sidebar-section-title">Profiles</span>
                     </div>
                     <div class="header-actions">
                         <button id="btn-add-folder" class="icon-btn-small" title="Add Folder" data-icon="folder-plus"></button>
@@ -38,10 +37,14 @@
                 <div id="header-sessions" class="sidebar-section-header collapsible" title="Toggle Active Sessions">
                     <div class="sidebar-section-title-wrapper">
                         <span class="chevron-icon" data-icon="chevron-down" data-icon-size="14"></span>
-                        <span class="sidebar-section-title">ACTIVE SESSIONS</span>
+                        <span class="sidebar-section-title">Sessions</span>
                     </div>
                 </div>
                 <ul id="session-list" class="session-list"></ul>
+            </div>
+
+            <div class="sidebar-footer">
+                <button id="btn-power-menu" class="icon-btn" title="Close or Shut Down" aria-haspopup="menu" data-icon="power"></button>
             </div>
         </aside>
         <div id="sidebar-resizer" class="sidebar-resizer" title="Drag to resize sidebar"></div>
@@ -60,20 +63,15 @@
                     </div>
                 </div>
                 <div class="toolbar-actions">
-                    <button id="btn-split-v" class="btn btn-secondary" title="Split Right" data-icon="columns-2"></button>
-                    <button id="btn-split-h" class="btn btn-secondary" title="Split Down" data-icon="rows-2"></button>
-                    <button id="btn-toggle-hidden-panes" class="btn btn-outline" title="Hidden Panes" data-icon="eye-off">
-                        <span>Hidden</span>
+                    <button id="btn-split-v" class="icon-btn" title="Split Right" data-icon="columns-2"></button>
+                    <button id="btn-split-h" class="icon-btn" title="Split Down" data-icon="rows-2"></button>
+                    <button id="btn-toggle-hidden-panes" class="icon-btn hidden" title="Hidden Panes" aria-label="Hidden Panes" aria-haspopup="menu" data-icon="eye-off">
                         <span id="hidden-btn-badge" class="git-btn-badge hidden">0</span>
                     </button>
-                    <button id="btn-toggle-todo" class="btn btn-outline" title="Todo List" data-icon="list-todo">
-                        <span>Todo</span>
-                    </button>
-                    <button id="btn-toggle-note" class="btn btn-outline" title="Notes" data-icon="notebook-pen">
-                        <span>Notes</span>
-                    </button>
-                    <button id="btn-toggle-git" class="btn btn-outline" title="Git Panel" data-icon="git-branch">
-                        <span>Git</span>
+                    <span class="toolbar-separator"></span>
+                    <button id="btn-toggle-todo" class="icon-btn" title="Todo List" aria-pressed="false" data-panel="todo-modal" data-icon="list-todo"></button>
+                    <button id="btn-toggle-note" class="icon-btn" title="Notes" aria-pressed="false" data-panel="note-modal" data-icon="notebook-pen"></button>
+                    <button id="btn-toggle-git" class="icon-btn" title="Git Panel" aria-label="Git Panel" aria-pressed="false" data-panel="git-panel" data-icon="git-branch">
                         <span id="git-btn-badge" class="git-btn-badge hidden">0</span>
                     </button>
                 </div>
@@ -84,9 +82,9 @@
 
             <!-- Terminal Workspace Area (Grid & Split Panes) -->
             <div id="terminal-container" class="terminal-workspace">
-                <div id="empty-state" class="empty-state">
-                    <h2>Welcome to pmux</h2>
-                    <p>Select a profile from the left sidebar, or click <strong>Add Profile</strong> to create a new profile to get started.</p>
+                <div id="empty-state" class="empty-state hidden">
+                    <h2>Start a session</h2>
+                    <div id="start-profiles" class="start-list"></div>
                 </div>
             </div>
         </main>
@@ -101,7 +99,7 @@
             <div class="panel-header">
                 <div class="panel-title">
                     <span data-icon="git-branch"></span>
-                    <span>Git Repository Status</span>
+                    <span>Git</span>
                     <span id="git-branch-badge" class="badge">main</span>
                 </div>
                 <div class="panel-header-actions">
@@ -113,14 +111,14 @@
                 <div class="git-toolbar">
                     <select id="git-branch-select" class="git-branch-select" title="Switch branch"></select>
                     <div class="git-op-buttons">
-                        <button id="btn-git-fetch" class="btn btn-sm" title="Fetch from remote" data-icon="cloud-download" data-icon-size="14">Fetch</button>
-                        <button id="btn-git-pull" class="btn btn-sm" title="Pull from remote" data-icon="arrow-down-to-line" data-icon-size="14">Pull</button>
-                        <button id="btn-git-push" class="btn btn-sm" title="Push to remote" data-icon="arrow-up-from-line" data-icon-size="14">Push</button>
+                        <button id="btn-git-fetch" class="btn btn-secondary btn-sm" title="Fetch from remote" data-icon="cloud-download" data-icon-size="14">Fetch</button>
+                        <button id="btn-git-pull" class="btn btn-secondary btn-sm" title="Pull from remote" data-icon="arrow-down-to-line" data-icon-size="14">Pull</button>
+                        <button id="btn-git-push" class="btn btn-secondary btn-sm" title="Push to remote" data-icon="arrow-up-from-line" data-icon-size="14">Push</button>
                     </div>
                 </div>
                 <div class="git-commit-box">
                     <div class="git-commit-row">
-                        <button id="btn-git-stage-all" class="btn btn-sm" title="Stage all changes" data-icon="plus" data-icon-size="14">Stage All</button>
+                        <button id="btn-git-stage-all" class="btn btn-secondary btn-sm" title="Stage all changes" data-icon="plus" data-icon-size="14">Stage All</button>
                         <span class="git-commit-hint" id="git-staged-count">0 staged</span>
                     </div>
                     <div class="git-commit-row">
@@ -160,7 +158,7 @@
     </div>
 
     <!-- Todo List Modal -->
-    <div id="todo-modal" class="modal hidden">
+    <div id="todo-modal" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-content modal-lg">
             <div class="modal-header">
                 <h3 data-icon="list-todo">Todo List</h3>
@@ -177,7 +175,7 @@
     </div>
 
     <!-- Note Modal -->
-    <div id="note-modal" class="modal hidden">
+    <div id="note-modal" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-content modal-lg">
             <div class="modal-header">
                 <h3 data-icon="notebook-pen">Notes</h3>
@@ -247,7 +245,7 @@
     </div>
 
     <!-- Modal for Creating/Editing Profile -->
-    <div id="profile-modal" class="modal hidden">
+    <div id="profile-modal" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-content">
             <div class="modal-header">
                 <h3 id="modal-title">Create New Profile</h3>
@@ -291,7 +289,7 @@
     </div>
 
     <!-- Custom Confirm Modal -->
-    <div id="confirm-modal" class="modal hidden">
+    <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-content modal-sm">
             <div class="modal-header">
                 <h3 id="confirm-title">Confirm</h3>
@@ -307,7 +305,7 @@
     </div>
 
     <!-- Shutdown Confirmation Modal -->
-    <div id="shutdown-modal" class="modal hidden">
+    <div id="shutdown-modal" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-content modal-sm">
             <div class="modal-header">
                 <h3 id="shutdown-modal-title">Shutdown Server</h3>
@@ -330,7 +328,7 @@
     </div>
 
     <!-- SSH Manager Modal -->
-    <div id="ssh-modal" class="modal hidden">
+    <div id="ssh-modal" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-content modal-lg">
             <div class="modal-header">
                 <h3 data-icon="server">SSH Manager</h3>
@@ -345,7 +343,7 @@
                     </div>
                 </div>
                 <div class="ssh-address-header">
-                    <span class="sidebar-section-title">ADDRESS BOOK</span>
+                    <span class="sidebar-section-title">Address book</span>
                     <button id="btn-add-ssh-address" class="btn btn-secondary btn-sm" data-icon="plus" data-icon-size="14">Add Address</button>
                 </div>
                 <div id="ssh-address-list" class="ssh-address-list"></div>
@@ -358,7 +356,7 @@
     </div>
 
     <!-- SSH Address Edit Modal -->
-    <div id="ssh-address-modal" class="modal hidden">
+    <div id="ssh-address-modal" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-content modal-sm">
             <div class="modal-header">
                 <h3 id="ssh-address-modal-title">Add Address</h3>
@@ -390,7 +388,7 @@
     </div>
 
     <!-- SSH Export/Import Password Modal -->
-    <div id="ssh-pass-modal" class="modal hidden">
+    <div id="ssh-pass-modal" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-content modal-sm">
             <div class="modal-header">
                 <h3 id="ssh-pass-title">Export Password</h3>
@@ -413,7 +411,7 @@
     </div>
 
     <!-- Diff Viewer Modal -->
-    <div id="git-diff-view" class="modal hidden">
+    <div id="git-diff-view" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-content">
             <div class="modal-header git-diff-title">
                 <h3 id="git-diff-path" class="git-diff-path"></h3>
@@ -429,7 +427,7 @@
     </div>
 
     <!-- Commit Viewer Modal -->
-    <div id="git-commit-view" class="modal hidden">
+    <div id="git-commit-view" class="modal hidden" role="dialog" aria-modal="true">
         <div class="modal-content">
             <div class="modal-header git-diff-title">
                 <h3 id="git-commit-path" class="git-diff-path"></h3>

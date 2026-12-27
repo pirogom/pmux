@@ -32,6 +32,10 @@ const (
 // io.Writer and is safe to call with arbitrarily chunked input: multi-byte
 // UTF-8 runes and escape sequences split across chunk boundaries are handled.
 type Parser struct {
+	// bells counts BEL characters seen as terminal bells (not as OSC string
+	// terminators).
+	bells int
+
 	s     *Screen
 	state parseState
 
@@ -126,6 +130,7 @@ func (p *Parser) ground(b byte) {
 		p.flushUTF8()
 		p.s.tab()
 	case b == 0x07: // BEL
+		p.bells++
 		p.flushUTF8()
 	case b < 0x20 || b == 0x7f:
 		// Other C0 controls: ignore.
@@ -430,3 +435,6 @@ func (p *Parser) setResetMode(set bool, params []int) {
 		}
 	}
 }
+
+// Bells returns how many terminal bells have been parsed so far.
+func (p *Parser) Bells() int { return p.bells }

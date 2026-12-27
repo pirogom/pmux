@@ -430,9 +430,13 @@ func TestRenderResyncBlankCellsUseDefaultBackground(t *testing.T) {
 	if strings.Contains(out, "41") {
 		t.Errorf("RenderResync emitted stale background (41) for blank cells: %q", out)
 	}
-	// The screen must still be fully painted (rows of spaces), not empty.
-	if !strings.Contains(out, " ") {
-		t.Errorf("RenderResync did not paint blank rows: %q", out)
+	// Blank rows keep their place but are not padded with spaces: a reflowing
+	// client would treat the padding as content and shift text on resize.
+	if strings.Count(out, "\r\n") != 2 {
+		t.Errorf("RenderResync did not keep all rows: %q", out)
+	}
+	if strings.Contains(out, " ") {
+		t.Errorf("RenderResync padded blank rows: %q", out)
 	}
 }
 

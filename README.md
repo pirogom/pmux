@@ -13,6 +13,7 @@
 ## 🚀 Key Features
 
 - **Flexible Multi-Pane Terminal Splitting**: Split terminal views horizontally or vertically with mouse-drag split resizing.
+- **Session Tabs**: Each session can hold several tabs, each with its own split layout. Tabs can be renamed, reordered and saved with the profile, and panes can be moved between them.
 - **Real-Time Multi-Client Synchronization**: Synchronize active sessions, pane splits, focus highlights, session renaming, and profile configurations instantly across multiple open GUI windows and web clients via non-blocking WebSocket broadcasts (`/ws/events`).
 - **Profile Layout Persistence & Automatic Restoration**: Save custom profiles with command defaults. Pane split layout trees (`SavedLayout`) are automatically saved to `config.json` so launching a profile restores the exact multi-pane layout and working directories.
 - **Profile Folders & Drag-and-Drop Organization**: Organize profiles into folders right from the PROFILES sidebar tree — create folders with the **📁** button, drag profiles onto folders to make them sub-items, reorder profiles and folders freely, double-click a folder name to rename it inline, and delete folders with the profiles inside automatically moved back to the root list.
@@ -20,7 +21,7 @@
 - **Pane Auto-Reconnect**: Automatically retries WebSocket connections up to 3 times (with a 1-second delay) upon unexpected connection drops, displaying Toast notifications for connection statuses.
 - **Collapsible Accordion Sidebar UI**: Collapse or expand the **ACTIVE SESSIONS** and **PROFILES** sidebar sections with persistent `localStorage` states. When PROFILES is collapsed, the ACTIVE SESSIONS list dynamically expands to utilize all remaining vertical space.
 - **Integrated Git Dashboard (pure Go, no system git required)**: Detects the working directory of the active terminal pane and shows branch status, uncommitted files (with staging state), and commit history — with staging/unstaging, commits, Fetch/Pull/Push, branch switching, and per-file diff previews. Diff previews and commit details open in a **separate popup window** with **line-level syntax highlighting** (added/removed/hunk lines are color-coded).
-- **SSH Address Book & Quick Connect**: A per-pane extension toolbar (visible while holding `Ctrl`) provides one-click SSH connections through your configured SSH client. The encrypted address book (stored in `~/.pmux/ssh.conf`) supports password-protected Export/Import for migrating data between machines.
+- **SSH Address Book & Quick Connect**: A per-pane extension toolbar (in the pane header) provides one-click SSH connections through your configured SSH client. The encrypted address book (stored in `~/.pmux/ssh.conf`) supports password-protected Export/Import for migrating data between machines.
 - **Per-Workdir Notes with Rich Text Editing**: Open the Notes popup (📝 button in the top toolbar) to jot down memos scoped to the active pane's working directory. Each workdir keeps its own list of multiple notes (stored as JSON under `~/.pmux/note/`), with a default note that is always present. The Quill-based WYSIWYG toolbar provides font size, headings, bold/italic/underline/strikethrough, text & background colors, ordered/bullet lists, alignment, blockquote, code blocks, links, and format clearing. Notes auto-save while you type.
 
 ---
@@ -114,7 +115,7 @@ For SSH connections, we strongly recommend using the **native Windows OpenSSH cl
 The built-in SSH Manager lets you start SSH connections from any pane without typing the `ssh` command manually.
 
 ### Opening the SSH Manager
-- Press and hold the `Ctrl` key to reveal the extension toolbar at the **top-left corner** of each pane (the ✖ close button appears at the top-right).
+- Hover a pane header and press its SSH button, or choose **SSH Manager** in the pane menu.
 - Click the **SSH icon** in the toolbar to open the SSH Manager for that pane.
 
 ### SSH Client Path
@@ -188,11 +189,21 @@ The compiled executable will be located in the `build/bin/` directory.
 ### 1. Splitting, Hiding & Closing Terminals
 - Click the **Split Horizontal** or **Split Vertical** buttons on the top workspace action bar to split the currently focused pane.
 - Drag the splitter dividers to adjust pane proportions dynamically.
-- **Hiding Panes**: Press and hold `Ctrl` and click the **➖ (Hide)** button at the top-left corner of a pane to temporarily hide it. The remaining panes expand to fill the whole workspace, while the hidden pane keeps running in the background (its process and output are never touched). The **▣ Hidden** button on the top toolbar shows a badge with the number of hidden panes — open it and press **Show** (or **Show all**) to bring a pane back and restore the split layout exactly as it was. Hiding is a per-client view preference: it does not affect other clients attached to the same session.
-- **Moving Panes**: Two ways to move a pane to another position (pane processes keep running; only their places in the layout are swapped, synced to all clients):
-  - **Drag & drop**: Press and hold `Ctrl`, grab the **⠿ handle** at the top-left corner of a pane and drop it onto another pane — the two panes exchange positions.
-  - **Move menu**: Press and hold `Ctrl` and click the **✥ (Move)** button at the top-left corner of a pane. The menu lists every other visible pane together with its layout position (e.g. `left`, `right`, `right-top`), so you can pick the exact position to move the pane to.
-- **Closing Panes**: Press and hold the `Ctrl` key to reveal the **✖ (Close)** button at the top-right corner of each pane, then click the ✖ button to close that pane.
+- **Pane header**: every pane has a title bar (working folder and the program's title). Hover it, or hold `Ctrl`, to show its buttons: SSH, zoom, hide, **⋯** (menu) and ✖ (close). Right-click the header for the same menu.
+- **Zoom**: the ⤢ button, a double-click on the header or `Ctrl + Shift + Enter` makes one pane fill the tab; repeat to restore.
+- **Move focus**: `Alt + Arrow` jumps to the neighbouring pane. The key is only taken when a pane exists in that direction; choose `Ctrl + Alt + Arrow` or turn it off from the pane menu.
+- **Move and swap**: drag a header onto another pane's edge to split it on that side, onto its center to swap, or onto a tab (or **+**) to move it there.
+- **Resize**: drag a divider, or double-click it to make both sides equal. Sizes are shared by all windows and saved with the profile.
+- **Hiding Panes**: **➖** hides a pane while its process keeps running. The **▣ Hidden** button on the top toolbar shows a badge and restores it. Hiding affects only this window.
+
+### Session Tabs
+- Press **+** on the tab bar to open a new tab. It runs the same shell in the same folder as the focused pane.
+- **Switch** by clicking a tab, or with `Ctrl + Tab` / `Ctrl + Shift + Tab`. Each window chooses its own tab; the tabs themselves are shared by all clients.
+- **Rename** with a double-click (an empty name restores `Tab N`), **reorder** by dragging, and **close** with ✖ (this terminates every terminal in the tab).
+- **Move a pane**: drag its header onto a tab, or pick **Move to tab** in the pane menu. The process keeps running.
+- A dot marks a tab with new output (orange for a terminal bell) since you last looked.
+- Tabs, their names and layouts are saved to the profile and restored on the next launch.
+- After upgrading pmux, restart the background daemon (`pmux --stop`, which closes all running sessions) to enable tabs and saved pane sizes.
 
 ### 2. Profile Management
 - Click **➕ Add Profile** in the left sidebar to save reusable environment profiles (Command, Arguments, Working Directory).

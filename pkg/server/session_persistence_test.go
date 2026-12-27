@@ -117,8 +117,8 @@ func TestProfileLayoutPersistenceAndRestoration(t *testing.T) {
 	if len(sess2.Panes) != 2 {
 		t.Fatalf("Expected 2 panes restored from SavedLayout, got %d", len(sess2.Panes))
 	}
-	if sess2.Layout == nil || len(sess2.Layout.Children) != 2 {
-		t.Fatalf("Expected sess2.Layout to have 2 children, got: %+v", sess2.Layout)
+	if len(sess2.Tabs) != 1 || len(sess2.Tabs[0].Layout.Children) != 2 {
+		t.Fatalf("Expected sess2.Layout to have 2 children, got: %+v", sess2.Tabs)
 	}
 
 	_ = filepath.Clean(tempDir)
@@ -140,7 +140,7 @@ func TestLayoutPersistenceRequiresProfileID(t *testing.T) {
 		ID:        "s1",
 		Name:      "Shell",
 		ProfileID: "",
-		Layout:    &LayoutNode{Direction: SplitVertical, Children: []*LayoutNode{{ID: "a"}, {ID: "b"}}},
+		Tabs:      []*Tab{{ID: "t1", Layout: &LayoutNode{Direction: SplitVertical, Children: []*LayoutNode{{ID: "a"}, {ID: "b"}}}}},
 		Panes: map[string]*Pane{
 			"a": {ID: "a", Command: "cmd.exe"},
 			"b": {ID: "b", Command: "cmd.exe"},
@@ -178,7 +178,7 @@ func TestSaveLayoutSnapshotIgnoresStaleSequence(t *testing.T) {
 	sess := &Session{
 		ID:        "s1",
 		ProfileID: "p1",
-		Layout:    &LayoutNode{Direction: SplitVertical, Children: []*LayoutNode{{ID: "a"}, {ID: "b"}}},
+		Tabs:      []*Tab{{ID: "t1", Layout: &LayoutNode{Direction: SplitVertical, Children: []*LayoutNode{{ID: "a"}, {ID: "b"}}}}},
 		Panes: map[string]*Pane{
 			"a": {ID: "a", Command: "cmd.exe"},
 			"b": {ID: "b", Command: "cmd.exe"},
@@ -187,7 +187,7 @@ func TestSaveLayoutSnapshotIgnoresStaleSequence(t *testing.T) {
 	oldLayout, oldSeq := persistLayoutLocked(sess)
 
 	// A newer snapshot is taken (and persisted) first.
-	sess.Layout = &LayoutNode{Direction: SplitVertical, Children: []*LayoutNode{{ID: "a"}}}
+	sess.Tabs[0].Layout = &LayoutNode{Direction: SplitVertical, Children: []*LayoutNode{{ID: "a"}}}
 	newLayout, newSeq := persistLayoutLocked(sess)
 	saveLayoutSnapshot(sess, newLayout, newSeq)
 

@@ -119,13 +119,12 @@ func TestSwapLayoutLeafIDs(t *testing.T) {
 func TestSwapPanePositions(t *testing.T) {
 	sm := NewSessionManager()
 	sess := &Session{
-		ID:           "sess_swap_test",
-		Panes:        map[string]*Pane{"A": {ID: "A"}, "B": {ID: "B"}},
-		ActivePaneID: "A",
-		Layout: &LayoutNode{
+		ID:    "sess_swap_test",
+		Panes: map[string]*Pane{"A": {ID: "A"}, "B": {ID: "B"}},
+		Tabs: []*Tab{{ID: "t1", ActivePaneID: "A", Layout: &LayoutNode{
 			Direction: SplitVertical,
 			Children:  []*LayoutNode{{ID: "A"}, {ID: "B"}},
-		},
+		}}},
 	}
 	sm.sessions[sess.ID] = sess
 	sm.panes["A"] = sess.Panes["A"]
@@ -134,9 +133,9 @@ func TestSwapPanePositions(t *testing.T) {
 	if err := sm.SwapPanePositions(sess.ID, "A", "B"); err != nil {
 		t.Fatalf("SwapPanePositions failed: %v", err)
 	}
-	if sess.Layout.Children[0].ID != "B" || sess.Layout.Children[1].ID != "A" {
+	if sess.Tabs[0].Layout.Children[0].ID != "B" || sess.Tabs[0].Layout.Children[1].ID != "A" {
 		t.Errorf("expected panes to exchange positions, got %s / %s",
-			sess.Layout.Children[0].ID, sess.Layout.Children[1].ID)
+			sess.Tabs[0].Layout.Children[0].ID, sess.Tabs[0].Layout.Children[1].ID)
 	}
 
 	if err := sm.SwapPanePositions("missing-session", "A", "B"); err == nil {

@@ -117,6 +117,12 @@ func (s *Server) Start() error {
 	mux.HandleFunc("POST /api/sessions/rename", s.handleRenameSession)
 	mux.HandleFunc("POST /api/sessions/active-pane", s.handleSetActivePane)
 	mux.HandleFunc("POST /api/sessions/open-work-folder", s.handleOpenWorkFolder)
+	mux.HandleFunc("POST /api/sessions/tabs/create", s.handleTabCreate)
+	mux.HandleFunc("POST /api/sessions/tabs/close", s.handleTabClose)
+	mux.HandleFunc("POST /api/sessions/tabs/rename", s.handleTabRename)
+	mux.HandleFunc("POST /api/sessions/tabs/reorder", s.handleTabReorder)
+	mux.HandleFunc("POST /api/sessions/tabs/move-pane", s.handleTabMovePane)
+	mux.HandleFunc("POST /api/sessions/tabs/ratios", s.handleTabRatios)
 	mux.HandleFunc("GET /api/profiles", s.handleProfiles)
 	mux.HandleFunc("POST /api/profiles", s.handleProfiles)
 	mux.HandleFunc("POST /api/profiles/delete", s.handleProfileDelete)
@@ -261,9 +267,11 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		// The live session changes as soon as a shell exits: encode a copy.
+		snapshot := s.sessionMgr.Snapshot(sess)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"session": sess,
-			"pane":    pane,
+			"session": snapshot,
+			"pane":    snapshot.Panes[pane.ID],
 		})
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -1071,6 +1079,8 @@ func (s *Server) handleWSPane(w http.ResponseWriter, r *http.Request) {
 					if wsMsg.Cols > 0 && wsMsg.Rows > 0 {
 						s.sessionMgr.HandleClientResize(paneID, conn, wsMsg.Cols, wsMsg.Rows)
 					}
+				case "hide":
+					s.sessionMgr.HandleClientHidden(paneID, conn)
 				case "redraw":
 					// Explicit user-requested redraw (manual refresh): update
 					// the client's viewport first, then force a full redraw

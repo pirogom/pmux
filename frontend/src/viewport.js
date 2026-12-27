@@ -106,9 +106,11 @@ export function sendViewportResize(paneObj, force = false, retries = 5) {
         }
         return;
     }
-    if (!force && size.cols === paneObj.viewportCols && size.rows === paneObj.viewportRows) {
+    // A pane reported as hidden must be announced again even at the same size.
+    if (!force && !paneObj.hidden && size.cols === paneObj.viewportCols && size.rows === paneObj.viewportRows) {
         return;
     }
+    paneObj.hidden = false;
     paneObj.viewportCols = size.cols;
     paneObj.viewportRows = size.rows;
     ws.send(JSON.stringify({ type: 'resize', cols: size.cols, rows: size.rows }));
@@ -122,6 +124,15 @@ export function reflowAllPanes(forceSendResize = false, forceRedraw = false) {
         state.activePanesMap.forEach((paneObj) => {
             const { term, ws, element } = paneObj;
             try {
+                // Off screen (other tab or session, hidden, zoomed away): stop
+                // this window's viewport from holding the pane's size up.
+                if (element && !element.isConnected) {
+                    if (!paneObj.hidden && ws && ws.readyState === WebSocket.OPEN) {
+                        ws.send(JSON.stringify({ type: 'hide' }));
+                        paneObj.hidden = true;
+                    }
+                    return;
+                }
                 if (element && element.isConnected && element.offsetWidth > 0 && element.offsetHeight > 0) {
                     applyViewportClip(element, term);
                     const size = measureViewport(paneObj);
@@ -129,6 +140,7 @@ export function reflowAllPanes(forceSendResize = false, forceRedraw = false) {
                         if (forceRedraw) {
                             // Explicit user-requested redraw: report the real
                             // viewport size; the server redraws at canonical.
+                            paneObj.hidden = false;
                             paneObj.viewportCols = size.cols;
                             paneObj.viewportRows = size.rows;
                             ws.send(JSON.stringify({ type: 'redraw', cols: size.cols, rows: size.rows }));

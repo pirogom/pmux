@@ -24,6 +24,12 @@ type SavedLayoutNode struct {
 	WorkDir   string             `json:"workDir,omitempty"`
 }
 
+// SavedTab is one persisted session tab: its name and split layout.
+type SavedTab struct {
+	Name   string           `json:"name,omitempty"`
+	Layout *SavedLayoutNode `json:"layout"`
+}
+
 type Profile struct {
 	ID          string           `json:"id"`
 	Name        string           `json:"name"`
@@ -33,6 +39,9 @@ type Profile struct {
 	Env         []string         `json:"env"`
 	SavedLayout *SavedLayoutNode `json:"savedLayout,omitempty"`
 	Folder      string           `json:"folder,omitempty"`
+	// SavedTabs supersedes SavedLayout, which keeps mirroring the first tab
+	// so that older pmux versions still find a layout.
+	SavedTabs []*SavedTab `json:"savedTabs,omitempty"`
 }
 
 type ProfileFolder struct {
@@ -281,6 +290,9 @@ func (cfg *Config) UpsertProfile(p Profile) {
 		if p.ID != "" && existing.ID == p.ID {
 			if p.SavedLayout == nil && existing.SavedLayout != nil {
 				p.SavedLayout = existing.SavedLayout
+			}
+			if p.SavedTabs == nil && existing.SavedTabs != nil {
+				p.SavedTabs = existing.SavedTabs
 			}
 			if p.Folder == "" && existing.Folder != "" {
 				p.Folder = existing.Folder

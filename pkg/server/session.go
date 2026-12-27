@@ -107,7 +107,10 @@ type Pane struct {
 	Clients   map[*websocket.Conn]*clientView `json:"-"`
 	// profileEnv holds the profile-specific environment overrides, reused when
 	// splitting so child panes behave the same without sharing WT_SESSION.
-	profileEnv  []string
+	profileEnv []string
+	// saved holds the launch parameters from the profile when the pane had to
+	// be restored with fallback ones, so persisting does not overwrite them.
+	saved       *launchSpec
 	resizeTimer *time.Timer
 	inCh        chan []byte
 	inDone      chan struct{}
@@ -134,7 +137,39 @@ type Pane struct {
 	// than a genuine process exit, so the still-running process must not be
 	// force-killed.
 	onExit func(sessionID, paneID string, keepProcessAlive bool)
-	mu     sync.Mutex
+	// onActivity reports output (or a bell) so clients can mark tabs that are
+	// not on screen. Set before the read loop starts.
+	onActivity func(bell bool)
+	// quietUntil suppresses output activity caused by startup banners and by
+	// the repaints that follow a resize; lastActivity throttles reports.
+	quietUntil   time.Time
+	lastActivity time.Time
+	lastBell     time.Time
+	mu           sync.Mutex
+}
+
+const (
+	startupQuiet     = 3 * time.Second
+	redrawQuiet      = 1500 * time.Millisecond
+	activityThrottle = time.Second
+)
+
+// activityDue decides whether a chunk of output is worth reporting. A bell is
+// reported even during quiet periods, which only repaints cause. Must be called
+// with p.mu held.
+func (p *Pane) activityDue(bell bool, now time.Time) bool {
+	if bell {
+		if now.Sub(p.lastBell) < activityThrottle {
+			return false
+		}
+		p.lastBell = now
+		return true
+	}
+	if now.Before(p.quietUntil) || now.Sub(p.lastActivity) < activityThrottle {
+		return false
+	}
+	p.lastActivity = now
+	return true
 }
 
 // maxPaneInputOverflow bounds the per-pane overflow queue (chunks).
@@ -143,33 +178,38 @@ const maxPaneInputOverflow = 1024
 func newPane(paneID, sessionID, workDir, command string, args []string, cols, rows int, ptyInst *conpty.ConPTY, onExit func(sID, pID string, keepProcessAlive bool)) *Pane {
 	screen := termlib.NewScreen(cols, rows)
 	p := &Pane{
-		ID:        paneID,
-		SessionID: sessionID,
-		WorkDir:   workDir,
-		Command:   command,
-		Args:      args,
-		Cols:      cols,
-		Rows:      rows,
-		PTY:       ptyInst,
-		Clients:   make(map[*websocket.Conn]*clientView),
-		inCh:      make(chan []byte, 1024),
-		inDone:    make(chan struct{}),
-		screen:    screen,
-		parser:    termlib.NewParser(screen),
-		onExit:    onExit,
+		quietUntil: time.Now().Add(startupQuiet),
+		ID:         paneID,
+		SessionID:  sessionID,
+		WorkDir:    workDir,
+		Command:    command,
+		Args:       args,
+		Cols:       cols,
+		Rows:       rows,
+		PTY:        ptyInst,
+		Clients:    make(map[*websocket.Conn]*clientView),
+		inCh:       make(chan []byte, 1024),
+		inDone:     make(chan struct{}),
+		screen:     screen,
+		parser:     termlib.NewParser(screen),
+		onExit:     onExit,
 	}
 	go p.inputLoop()
 	return p
 }
 
-// feedScreen parses an output chunk into the shadow screen model. Called from
-// the pane read loop for every ConPTY output chunk.
-func (p *Pane) feedScreen(chunk []byte) {
+// feedScreen parses an output chunk into the shadow screen model and reports
+// whether it rang the bell. Called from the pane read loop for every ConPTY
+// output chunk.
+func (p *Pane) feedScreen(chunk []byte) (bell bool) {
 	p.screenMu.Lock()
-	if p.parser != nil {
-		_, _ = p.parser.Write(chunk)
+	defer p.screenMu.Unlock()
+	if p.parser == nil {
+		return false
 	}
-	p.screenMu.Unlock()
+	before := p.parser.Bells()
+	_, _ = p.parser.Write(chunk)
+	return p.parser.Bells() != before
 }
 
 // renderResync returns the byte stream a reconnecting client writes to a freshly
@@ -306,6 +346,7 @@ func (p *Pane) TriggerForceRedraw(cols, rows int) {
 
 	p.Cols = cols
 	p.Rows = rows
+	p.quietUntil = time.Now().Add(redrawQuiet)
 	if p.resizeTimer != nil {
 		p.resizeTimer.Stop()
 	}
@@ -333,6 +374,7 @@ func (p *Pane) scheduleConptyResize() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	p.quietUntil = time.Now().Add(redrawQuiet)
 	if p.resizeTimer != nil {
 		p.resizeTimer.Stop()
 	}
@@ -430,24 +472,48 @@ func (sm *SessionManager) HandleClientResize(paneID string, conn *websocket.Conn
 	}
 	cv.cols = cols
 	cv.rows = rows
-	newCols, newRows := pane.canonicalSize()
-	changed := newCols != pane.Cols || newRows != pane.Rows
+	return pane.commitCanonicalSize()
+}
+
+// HandleClientHidden records that a client keeps its connection but no longer
+// shows the pane (another tab or session, hidden, zoomed away), so its viewport
+// stops counting toward the canonical size.
+func (sm *SessionManager) HandleClientHidden(paneID string, conn *websocket.Conn) {
+	pane, ok := sm.GetPane(paneID)
+	if !ok {
+		return
+	}
+	pane.mu.Lock()
+	cv, ok := pane.Clients[conn]
+	if !ok {
+		pane.mu.Unlock()
+		return
+	}
+	cv.cols, cv.rows = 0, 0
+	pane.commitCanonicalSize()
+}
+
+// commitCanonicalSize applies the size derived from the attached viewports.
+// It must be called with p.mu held and releases it.
+func (p *Pane) commitCanonicalSize() (cols, rows int) {
+	cols, rows = p.canonicalSize()
+	changed := cols != p.Cols || rows != p.Rows
 	if changed {
-		pane.Cols = newCols
-		pane.Rows = newRows
+		p.Cols = cols
+		p.Rows = rows
 		// Resize the shadow screen in the same lock hold that commits the
 		// canonical size (lock order pane.mu -> screenMu), so no output
 		// chunk can be parsed against the old dimensions once the size has
 		// changed.
-		pane.resizeScreen(newCols, newRows)
+		p.resizeScreen(cols, rows)
 	}
-	pane.mu.Unlock()
+	p.mu.Unlock()
 
 	if changed {
-		pane.scheduleConptyResize()
-		pane.broadcastPaneSize(newCols, newRows)
+		p.scheduleConptyResize()
+		p.broadcastPaneSize(cols, rows)
 	}
-	return newCols, newRows
+	return cols, rows
 }
 
 // HandleClientDetach removes a client from the pane and recomputes the
@@ -467,33 +533,40 @@ func (sm *SessionManager) HandleClientDetach(paneID string, conn *websocket.Conn
 	}
 	delete(pane.Clients, conn)
 	close(cv.ch)
+	pane.commitCanonicalSize()
+}
 
-	newCols, newRows := pane.canonicalSize()
-	changed := newCols != pane.Cols || newRows != pane.Rows
-	if changed {
-		pane.Cols = newCols
-		pane.Rows = newRows
-		// Keep the shadow screen in step with the canonical size inside the
-		// same lock hold (see HandleClientResize).
-		pane.resizeScreen(newCols, newRows)
-	}
-	pane.mu.Unlock()
+// Tab is one screen of a session with its own split layout. Which tab a client
+// is looking at is client-side state and deliberately not tracked here.
+type Tab struct {
+	ID           string      `json:"id"`
+	Name         string      `json:"name"` // empty: clients show "Tab N"
+	Layout       *LayoutNode `json:"layout"`
+	ActivePaneID string      `json:"activePaneId"`
+}
 
-	if changed {
-		pane.scheduleConptyResize()
-		pane.broadcastPaneSize(newCols, newRows)
-	}
+// launchSpec is what a pane runs and where.
+type launchSpec struct {
+	command string
+	args    []string
+	workDir string
 }
 
 type Session struct {
-	ID           string           `json:"id"`
-	Name         string           `json:"name"`
-	ProfileID    string           `json:"profileId"`
-	CreatedAt    time.Time        `json:"createdAt"`
-	Panes        map[string]*Pane `json:"panes"`
-	ActivePaneID string           `json:"activePaneId"`
-	Layout       *LayoutNode      `json:"layout"`
-	mu           sync.RWMutex
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	ProfileID string    `json:"profileId"`
+	CreatedAt time.Time `json:"createdAt"`
+	// Panes holds the panes of every tab.
+	Panes map[string]*Pane `json:"panes"`
+	Tabs  []*Tab           `json:"tabs"`
+	// Warning tells the creating client that the saved layout was not restored
+	// as saved.
+	Warning string `json:"warning,omitempty"`
+	mu      sync.RWMutex
+	// noPersist protects the saved layout of a profile that could not be
+	// restored from being replaced by this session's stand-in layout.
+	noPersist bool
 	// layoutSeq orders concurrent layout snapshots so an older snapshot can
 	// never overwrite a newer one on disk.
 	layoutSeq atomic.Uint64
@@ -548,7 +621,7 @@ func (sm *SessionManager) CreateSession(profileID, name, command string, args []
 
 	// 1. Resolve the profile (strictly by ID — the previous name-prefix
 	// heuristic could attach a session to the wrong profile).
-	var savedLayout *config.SavedLayoutNode
+	var savedTabs []*config.SavedTab
 	var matchedProfileID string
 	var profileEnv []string
 	if profileID != "" {
@@ -556,7 +629,7 @@ func (sm *SessionManager) CreateSession(profileID, name, command string, args []
 			for _, prof := range cfg.Profiles {
 				if prof.ID == profileID {
 					matchedProfileID = prof.ID
-					savedLayout = prof.SavedLayout
+					savedTabs = savedTabsOf(prof)
 					profileEnv = prof.Env
 					break
 				}
@@ -565,21 +638,28 @@ func (sm *SessionManager) CreateSession(profileID, name, command string, args []
 	}
 	env := append(paneEnv(), profileEnv...)
 
-	// 2. If a saved layout exists, reconstruct the multi-pane layout. ConPTY
-	// creation happens outside the manager lock so a slow shell startup does
-	// not block every other session API call.
-	if savedLayout != nil && len(savedLayout.Children) > 0 {
-		layoutTree, panes, firstPane, errBuild := sm.buildLayoutFromSaved(savedLayout, sessionID, cols, rows, profileEnv)
-		if errBuild == nil && layoutTree != nil && firstPane != nil {
+	// 2. If saved tabs exist, reconstruct them. ConPTY creation happens
+	// outside the manager lock so a slow shell startup does not block every
+	// other session API call.
+	restoreFailed := false
+	if needsRestore(savedTabs) {
+		fallback := launchSpec{command: command, args: args, workDir: workDir}
+		tabs, panes, errBuild := sm.buildTabsFromSaved(savedTabs, sessionID, cols, rows, profileEnv, fallback)
+		if errBuild == nil && len(tabs) > 0 {
 			sess := &Session{
-				ID:           sessionID,
-				Name:         name,
-				ProfileID:    matchedProfileID,
-				CreatedAt:    time.Now(),
-				Panes:        panes,
-				ActivePaneID: firstPane.ID,
-				Layout:       layoutTree,
+				ID:        sessionID,
+				Name:      name,
+				ProfileID: matchedProfileID,
+				CreatedAt: time.Now(),
+				Panes:     panes,
+				Tabs:      tabs,
 			}
+			for _, p := range panes {
+				if p.saved != nil {
+					sess.Warning = "Some panes could not start as saved (missing folder or program?) and use the profile's settings. The saved layout is kept."
+				}
+			}
+			firstPane := panes[tabs[0].ActivePaneID]
 
 			for _, p := range panes {
 				p.profileEnv = profileEnv
@@ -592,11 +672,13 @@ func (sm *SessionManager) CreateSession(profileID, name, command string, args []
 			sm.mu.Unlock()
 
 			for _, p := range panes {
-				go p.readLoop()
+				sm.startPane(p)
 			}
 			sm.notifyChange("session_updated", map[string]interface{}{"sessionId": sessionID, "action": "created"})
 			return sess, firstPane, nil
 		}
+		restoreFailed = true
+		log.Printf("[session persistence] restore failed for profile %s: %v", matchedProfileID, errBuild)
 		// Partial failure: make sure no half-built PTY is leaked.
 		for _, p := range panes {
 			if p.PTY != nil {
@@ -619,15 +701,16 @@ func (sm *SessionManager) CreateSession(profileID, name, command string, args []
 	pane.profileEnv = profileEnv
 
 	sess := &Session{
-		ID:           sessionID,
-		Name:         name,
-		ProfileID:    matchedProfileID,
-		CreatedAt:    time.Now(),
-		Panes:        map[string]*Pane{paneID: pane},
-		ActivePaneID: paneID,
-		Layout: &LayoutNode{
-			ID: paneID,
-		},
+		ID:        sessionID,
+		Name:      name,
+		ProfileID: matchedProfileID,
+		CreatedAt: time.Now(),
+		Panes:     map[string]*Pane{paneID: pane},
+		Tabs:      []*Tab{newTab(loneTabName(savedTabs), paneID)},
+	}
+	if restoreFailed {
+		sess.noPersist = true
+		sess.Warning = "The saved layout could not be restored. Changes in this session will not overwrite it."
 	}
 
 	sm.mu.Lock()
@@ -635,24 +718,95 @@ func (sm *SessionManager) CreateSession(profileID, name, command string, args []
 	sm.panes[paneID] = pane
 	sm.mu.Unlock()
 
-	go pane.readLoop()
+	sm.startPane(pane)
 
 	sm.notifyChange("session_updated", map[string]interface{}{"sessionId": sessionID, "action": "created"})
 	return sess, pane, nil
 }
 
-// buildLayoutFromSaved materializes a saved layout tree into live panes. It
-// does not touch SessionManager state so it can run without holding sm.mu.
-func (sm *SessionManager) buildLayoutFromSaved(node *config.SavedLayoutNode, sessionID string, cols, rows int, profileEnv []string) (*LayoutNode, map[string]*Pane, *Pane, error) {
-	panes := make(map[string]*Pane)
-	layout, firstPane, err := sm.buildLayoutNode(node, sessionID, panes, cols, rows, profileEnv)
-	if err != nil {
-		return nil, panes, nil, err
+// savedTabsOf returns a profile's persisted tabs, reading a layout saved by a
+// version without tabs as a single tab.
+func savedTabsOf(prof config.Profile) []*config.SavedTab {
+	if len(prof.SavedTabs) > 0 {
+		return prof.SavedTabs
 	}
-	return layout, panes, firstPane, nil
+	if prof.SavedLayout != nil {
+		return []*config.SavedTab{{Layout: prof.SavedLayout}}
+	}
+	return nil
 }
 
-func (sm *SessionManager) buildLayoutNode(node *config.SavedLayoutNode, sessionID string, panes map[string]*Pane, cols, rows int, profileEnv []string) (*LayoutNode, *Pane, error) {
+// needsRestore reports whether the saved tabs describe more than the default
+// session. A lone single-pane tab is created from the profile's current
+// command and folder, so that editing the profile takes effect.
+func needsRestore(tabs []*config.SavedTab) bool {
+	if len(tabs) != 1 {
+		return len(tabs) > 1
+	}
+	return tabs[0] != nil && tabs[0].Layout != nil && len(tabs[0].Layout.Children) > 0
+}
+
+// loneTabName is the name a default session's only tab was saved with.
+func loneTabName(tabs []*config.SavedTab) string {
+	if len(tabs) == 1 && tabs[0] != nil && !needsRestore(tabs) {
+		return tabs[0].Name
+	}
+	return ""
+}
+
+// buildTabsFromSaved materializes saved tabs into live panes. It does not touch
+// SessionManager state so it can run without holding sm.mu. The returned panes
+// include those created before a failure, so the caller can release them.
+func (sm *SessionManager) buildTabsFromSaved(saved []*config.SavedTab, sessionID string, cols, rows int, profileEnv []string, fallback launchSpec) ([]*Tab, map[string]*Pane, error) {
+	panes := make(map[string]*Pane)
+	var tabs []*Tab
+	for _, st := range saved {
+		if st == nil {
+			continue
+		}
+		layout, firstPane, err := sm.buildLayoutNode(st.Layout, sessionID, panes, cols, rows, profileEnv, fallback)
+		if err != nil {
+			return nil, panes, err
+		}
+		if layout == nil || firstPane == nil {
+			continue
+		}
+		tab := newTab(st.Name, firstPane.ID)
+		tab.Layout = layout
+		tabs = append(tabs, tab)
+	}
+	return tabs, panes, nil
+}
+
+// startSaved starts a saved pane. A folder or program that has since gone
+// away must not discard the whole layout, so it falls back step by step to the
+// profile's own settings and reports what was actually launched.
+func startSaved(saved, fallback launchSpec, profileEnv []string, cols, rows int) (*conpty.ConPTY, launchSpec, error) {
+	candidates := []launchSpec{
+		saved,
+		{saved.command, saved.args, fallback.workDir},
+		{fallback.command, fallback.args, fallback.workDir},
+		{fallback.command, fallback.args, ""},
+	}
+	var firstErr error
+	for _, c := range candidates {
+		if c.command == "" {
+			continue
+		}
+		// Every pane gets its own WT_SESSION marker, matching a fresh split.
+		env := append(paneEnv(), profileEnv...)
+		ptyInst, err := conpty.New(c.command, c.args, c.workDir, env, cols, rows)
+		if err == nil {
+			return ptyInst, c, nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	return nil, saved, firstErr
+}
+
+func (sm *SessionManager) buildLayoutNode(node *config.SavedLayoutNode, sessionID string, panes map[string]*Pane, cols, rows int, profileEnv []string, fallback launchSpec) (*LayoutNode, *Pane, error) {
 	if node == nil {
 		return nil, nil, nil
 	}
@@ -665,26 +819,28 @@ func (sm *SessionManager) buildLayoutNode(node *config.SavedLayoutNode, sessionI
 			cmd = "cmd.exe"
 		}
 
-		// Every pane gets its own WT_SESSION marker, matching a fresh split.
-		env := append(paneEnv(), profileEnv...)
-		ptyInst, err := conpty.New(cmd, node.Args, node.WorkDir, env, cols, rows)
+		saved := launchSpec{command: cmd, args: node.Args, workDir: node.WorkDir}
+		ptyInst, used, err := startSaved(saved, fallback, profileEnv, cols, rows)
 		if err != nil {
 			return nil, nil, err
 		}
 
-		pane := newPane(paneID, sessionID, node.WorkDir, cmd, node.Args, cols, rows, ptyInst, func(sID, pID string, keepProcessAlive bool) {
+		pane := newPane(paneID, sessionID, used.workDir, used.command, used.args, cols, rows, ptyInst, func(sID, pID string, keepProcessAlive bool) {
 			_ = sm.closePaneInternal(sID, pID, !keepProcessAlive)
 		})
+		if used.command != saved.command || used.workDir != saved.workDir {
+			pane.saved = &saved
+		}
 		panes[paneID] = pane
 
-		return &LayoutNode{ID: paneID}, pane, nil
+		return &LayoutNode{ID: paneID, Ratio: node.Ratio}, pane, nil
 	}
 
 	var childNodes []*LayoutNode
 	var firstPane *Pane
 
 	for _, childSaved := range node.Children {
-		childLayout, paneInst, err := sm.buildLayoutNode(childSaved, sessionID, panes, cols, rows, profileEnv)
+		childLayout, paneInst, err := sm.buildLayoutNode(childSaved, sessionID, panes, cols, rows, profileEnv, fallback)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -706,6 +862,14 @@ func (sm *SessionManager) buildLayoutNode(node *config.SavedLayoutNode, sessionI
 		Ratio:     ratio,
 		Children:  childNodes,
 	}, firstPane, nil
+}
+
+// startPane begins streaming a registered pane's output.
+func (sm *SessionManager) startPane(p *Pane) {
+	p.onActivity = func(bell bool) {
+		sm.notifyChange("pane_activity", map[string]interface{}{"sessionId": p.SessionID, "paneId": p.ID, "bell": bell})
+	}
+	go p.readLoop()
 }
 
 func (sm *SessionManager) RenameSession(sessionID, newName string) error {
@@ -731,8 +895,11 @@ func (sm *SessionManager) RenameSession(sessionID, newName string) error {
 	return nil
 }
 
-func (sm *SessionManager) SplitPane(sessionID, parentPaneID string, direction SplitDirection, command string, args []string, workDir string, cols, rows int) (*Pane, error) {
-	// Read the parent's launch parameters under a short read lock, then create
+// spawnPaneFrom starts a new pane that inherits the source pane's launch
+// parameters for every argument left empty. The pane is not registered and its
+// read loop is not started; the caller does both (or discards it).
+func (sm *SessionManager) spawnPaneFrom(sessionID, sourcePaneID, idPrefix, command string, args []string, workDir string, cols, rows int) (*Pane, error) {
+	// Read the source's launch parameters under a short read lock, then create
 	// the ConPTY without holding the manager lock.
 	sm.mu.RLock()
 	sess, ok := sm.sessions[sessionID]
@@ -740,67 +907,80 @@ func (sm *SessionManager) SplitPane(sessionID, parentPaneID string, direction Sp
 		sm.mu.RUnlock()
 		return nil, fmt.Errorf("session not found: %s", sessionID)
 	}
-	parentPane, ok := sess.Panes[parentPaneID]
+	source, ok := sess.Panes[sourcePaneID]
 	if !ok {
 		sm.mu.RUnlock()
-		return nil, fmt.Errorf("parent pane not found: %s", parentPaneID)
+		return nil, fmt.Errorf("parent pane not found: %s", sourcePaneID)
 	}
 	if command == "" {
-		command = parentPane.Command
-		args = parentPane.Args
+		command = source.Command
+		args = source.Args
 	}
 	if workDir == "" {
-		workDir = parentPane.WorkDir
+		workDir = source.WorkDir
 	}
-	profileEnv := parentPane.profileEnv
+	profileEnv := source.profileEnv
 	sm.mu.RUnlock()
 	env := append(paneEnv(), profileEnv...)
 
-	paneID := "pane_split_" + uuid.NewString()
+	paneID := idPrefix + uuid.NewString()
 
 	ptyInst, err := conpty.New(command, args, workDir, env, cols, rows)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create ConPTY: %w", err)
 	}
 
-	newPane := newPane(paneID, sessionID, workDir, command, args, cols, rows, ptyInst, func(sID, pID string, keepProcessAlive bool) {
+	pane := newPane(paneID, sessionID, workDir, command, args, cols, rows, ptyInst, func(sID, pID string, keepProcessAlive bool) {
 		_ = sm.closePaneInternal(sID, pID, !keepProcessAlive)
 	})
-	newPane.profileEnv = profileEnv
+	pane.profileEnv = profileEnv
+	return pane, nil
+}
+
+// discard releases a spawned pane that was never registered.
+func (p *Pane) discard() {
+	p.PTY.Close()
+	p.CloseInput()
+}
+
+func (sm *SessionManager) SplitPane(sessionID, parentPaneID string, direction SplitDirection, command string, args []string, workDir string, cols, rows int) (*Pane, error) {
+	pane, err := sm.spawnPaneFrom(sessionID, parentPaneID, "pane_split_", command, args, workDir, cols, rows)
+	if err != nil {
+		return nil, err
+	}
 
 	sm.mu.Lock()
-	sess, ok = sm.sessions[sessionID]
+	sess, ok := sm.sessions[sessionID]
 	if !ok {
 		sm.mu.Unlock()
-		ptyInst.Close()
-		newPane.CloseInput()
+		pane.discard()
 		return nil, fmt.Errorf("session not found: %s", sessionID)
 	}
-	if _, parentStillThere := sess.Panes[parentPaneID]; !parentStillThere {
+	tab := findTabByPane(sess, parentPaneID)
+	if tab == nil {
 		sm.mu.Unlock()
-		ptyInst.Close()
-		newPane.CloseInput()
+		pane.discard()
 		return nil, fmt.Errorf("parent pane not found: %s", parentPaneID)
 	}
 
-	sess.Panes[paneID] = newPane
-	sess.ActivePaneID = paneID
-	sm.panes[paneID] = newPane
+	sess.Panes[pane.ID] = pane
+	sm.panes[pane.ID] = pane
+	tab.ActivePaneID = pane.ID
 
 	// Update Layout Tree
-	sess.Layout = insertLayoutNode(sess.Layout, parentPaneID, paneID, direction)
+	tab.Layout = insertLayoutNode(tab.Layout, parentPaneID, pane.ID, direction)
 
-	layoutSnapshot, layoutSeq := persistLayoutLocked(sess)
+	snapshot, seq := persistLayoutLocked(sess)
 	sm.mu.Unlock()
 
-	go newPane.readLoop()
+	sm.startPane(pane)
 
 	// Persist layout changes outside the lock (config I/O must not block the
 	// session API).
-	saveLayoutSnapshot(sess, layoutSnapshot, layoutSeq)
+	saveLayoutSnapshot(sess, snapshot, seq)
 	sm.notifyChange("session_updated", map[string]interface{}{"sessionId": sessionID, "action": "split"})
 
-	return newPane, nil
+	return pane, nil
 }
 
 func insertLayoutNode(current *LayoutNode, parentID, newID string, dir SplitDirection) *LayoutNode {
@@ -847,9 +1027,10 @@ func (sm *SessionManager) SwapPanePositions(sessionID, paneID, targetPaneID stri
 		sm.mu.Unlock()
 		return fmt.Errorf("target pane not found: %s", targetPaneID)
 	}
-	if !swapLayoutLeafIDs(sess.Layout, paneID, targetPaneID) {
+	tab := findTabByPane(sess, paneID)
+	if tab == nil || !swapLayoutLeafIDs(tab.Layout, paneID, targetPaneID) {
 		sm.mu.Unlock()
-		return fmt.Errorf("panes not found in session layout: %s / %s", paneID, targetPaneID)
+		return fmt.Errorf("panes not found in the same tab layout: %s / %s", paneID, targetPaneID)
 	}
 	layoutSnapshot, layoutSeq := persistLayoutLocked(sess)
 	sm.mu.Unlock()
@@ -914,7 +1095,8 @@ func (p *Pane) readLoop() {
 			// panes whose shell is still emitting startup output. The parser
 			// also maintains the active VT mode state behind the attach
 			// preamble (see Pane.renderPreamble).
-			p.feedScreen(chunk)
+			bell := p.feedScreen(chunk)
+			notify := p.onActivity != nil && p.activityDue(bell, time.Now())
 
 			// Non-blocking broadcast to all active client channels. A
 			// client that cannot keep up is disconnected instead of having
@@ -931,6 +1113,9 @@ func (p *Pane) readLoop() {
 			}
 			p.mu.Unlock()
 
+			if notify {
+				p.onActivity(bell)
+			}
 			for _, conn := range overflowed {
 				_ = conn.Close(websocket.StatusTryAgainLater, "terminal output overflow; resync required")
 			}
@@ -995,15 +1180,26 @@ func snapshotSessionLocked(s *Session) *Session {
 		}
 		p.mu.Unlock()
 	}
-	return &Session{
-		ID:           s.ID,
-		Name:         s.Name,
-		ProfileID:    s.ProfileID,
-		CreatedAt:    s.CreatedAt,
-		Panes:        panes,
-		ActivePaneID: s.ActivePaneID,
-		Layout:       cloneLayout(s.Layout),
+	tabs := make([]*Tab, len(s.Tabs))
+	for i, t := range s.Tabs {
+		tabs[i] = cloneTab(t)
 	}
+	return &Session{
+		ID:        s.ID,
+		Name:      s.Name,
+		ProfileID: s.ProfileID,
+		CreatedAt: s.CreatedAt,
+		Panes:     panes,
+		Tabs:      tabs,
+		Warning:   s.Warning,
+	}
+}
+
+// Snapshot copies a session so it can be encoded while others modify it.
+func (sm *SessionManager) Snapshot(s *Session) *Session {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+	return snapshotSessionLocked(s)
 }
 
 func (sm *SessionManager) ListSessions() []*Session {
@@ -1069,33 +1265,19 @@ func (sm *SessionManager) closePaneInternal(sessionID, paneID string, forceKill 
 		return nil
 	}
 
-	pane.CloseInput()
-	delete(sess.Panes, paneID)
-	delete(sm.panes, paneID)
-
-	pane.mu.Lock()
-	clients := pane.Clients
-	pane.Clients = make(map[*websocket.Conn]*clientView)
-	pane.mu.Unlock()
+	clients := sm.detachPaneLocked(sess, pane)
 
 	// If no panes left in session, close entire session
 	sessionClosed := len(sess.Panes) == 0
-	var layoutSnapshot *config.SavedLayoutNode
-	var layoutSeq uint64
+	var snapshot []*config.SavedTab
+	var seq uint64
 	if sessionClosed {
 		delete(sm.sessions, sessionID)
 	} else {
-		// Update Layout Tree by removing paneID
-		sess.Layout = removeLayoutNode(sess.Layout, paneID)
-
-		// Set active pane to any remaining pane if deleted pane was active
-		if sess.ActivePaneID == paneID {
-			for remainingID := range sess.Panes {
-				sess.ActivePaneID = remainingID
-				break
-			}
+		if tab := findTabByPane(sess, paneID); tab != nil {
+			removePaneFromTabLocked(sess, tab, paneID)
 		}
-		layoutSnapshot, layoutSeq = persistLayoutLocked(sess)
+		snapshot, seq = persistLayoutLocked(sess)
 	}
 	sm.mu.Unlock()
 
@@ -1110,16 +1292,34 @@ func (sm *SessionManager) closePaneInternal(sessionID, paneID string, forceKill 
 		}
 	}
 
-	for conn, cv := range clients {
-		close(cv.ch)
-		_ = conn.Close(websocket.StatusNormalClosure, "pane closed")
-	}
+	closeClients(clients, "pane closed")
 
 	if !sessionClosed {
-		saveLayoutSnapshot(sess, layoutSnapshot, layoutSeq)
+		saveLayoutSnapshot(sess, snapshot, seq)
 		sm.notifyChange("session_updated", map[string]interface{}{"sessionId": sessionID, "action": "close-pane"})
 	}
 	return nil
+}
+
+// detachPaneLocked unregisters a pane and returns its attached clients, which
+// the caller closes (with the PTY) after releasing sm.mu.
+func (sm *SessionManager) detachPaneLocked(sess *Session, pane *Pane) map[*websocket.Conn]*clientView {
+	pane.CloseInput()
+	delete(sess.Panes, pane.ID)
+	delete(sm.panes, pane.ID)
+
+	pane.mu.Lock()
+	defer pane.mu.Unlock()
+	clients := pane.Clients
+	pane.Clients = make(map[*websocket.Conn]*clientView)
+	return clients
+}
+
+func closeClients(clients map[*websocket.Conn]*clientView, reason string) {
+	for conn, cv := range clients {
+		close(cv.ch)
+		_ = conn.Close(websocket.StatusNormalClosure, reason)
+	}
 }
 
 func (sm *SessionManager) CloseSession(sessionID string) error {
@@ -1205,18 +1405,20 @@ func (sm *SessionManager) SetActivePane(sessionID, paneID string) error {
 		sm.mu.Unlock()
 		return fmt.Errorf("session %s not found", sessionID)
 	}
-	if _, ok := sess.Panes[paneID]; !ok {
+	tab := findTabByPane(sess, paneID)
+	if tab == nil {
 		sm.mu.Unlock()
 		return fmt.Errorf("pane %s not found in session %s", paneID, sessionID)
 	}
-	if sess.ActivePaneID == paneID {
+	if tab.ActivePaneID == paneID {
 		sm.mu.Unlock()
 		return nil
 	}
-	sess.ActivePaneID = paneID
+	tab.ActivePaneID = paneID
+	tabID := tab.ID
 	sm.mu.Unlock()
 
-	sm.notifyChange("session_updated", map[string]interface{}{"sessionId": sessionID, "paneId": paneID, "action": "active-pane"})
+	sm.notifyChange("session_updated", map[string]interface{}{"sessionId": sessionID, "tabId": tabID, "paneId": paneID, "action": "active-pane"})
 	return nil
 }
 
@@ -1245,7 +1447,9 @@ func removeLayoutNode(current *LayoutNode, targetID string) *LayoutNode {
 		return nil
 	}
 	if len(newChildren) == 1 {
-		// Single child remaining -> Collapse branch node and promote child
+		// Single child remaining -> Collapse branch node and promote child,
+		// which takes over the branch's share of its parent.
+		newChildren[0].Ratio = current.Ratio
 		return newChildren[0]
 	}
 
@@ -1260,14 +1464,19 @@ func convertToSavedLayoutNode(node *LayoutNode, panes map[string]*Pane) *config.
 	if node.ID != "" {
 		pane := panes[node.ID]
 		if pane != nil {
+			launch := launchSpec{pane.Command, pane.Args, pane.WorkDir}
+			if pane.saved != nil {
+				launch = *pane.saved
+			}
 			return &config.SavedLayoutNode{
 				ID:      node.ID,
-				Command: pane.Command,
-				Args:    pane.Args,
-				WorkDir: pane.WorkDir,
+				Ratio:   node.Ratio,
+				Command: launch.command,
+				Args:    launch.args,
+				WorkDir: launch.workDir,
 			}
 		}
-		return &config.SavedLayoutNode{ID: node.ID}
+		return &config.SavedLayoutNode{ID: node.ID, Ratio: node.Ratio}
 	}
 
 	var children []*config.SavedLayoutNode
@@ -1282,23 +1491,27 @@ func convertToSavedLayoutNode(node *LayoutNode, panes map[string]*Pane) *config.
 	}
 }
 
-// persistLayoutLocked snapshots the session's layout for persistence. It must
-// be called with sm.mu held (the layout tree is not safe to read otherwise);
-// the returned value and sequence number can then be handed to
-// saveLayoutSnapshot after unlocking.
-func persistLayoutLocked(sess *Session) (*config.SavedLayoutNode, uint64) {
-	if sess == nil || sess.Layout == nil || len(sess.Panes) == 0 {
+// persistLayoutLocked snapshots the session's tabs for persistence. It must be
+// called with sm.mu held (the layout trees are not safe to read otherwise); the
+// returned value and sequence number can then be handed to saveLayoutSnapshot
+// after unlocking.
+func persistLayoutLocked(sess *Session) ([]*config.SavedTab, uint64) {
+	if sess == nil || sess.noPersist || len(sess.Tabs) == 0 || len(sess.Panes) == 0 {
 		return nil, 0 // Never wipe out a profile's saved layout blueprint when session ends or has no panes
 	}
 	seq := sess.layoutSeq.Add(1)
-	return convertToSavedLayoutNode(sess.Layout, sess.Panes), seq
+	tabs := make([]*config.SavedTab, 0, len(sess.Tabs))
+	for _, t := range sess.Tabs {
+		tabs = append(tabs, &config.SavedTab{Name: t.Name, Layout: convertToSavedLayoutNode(t.Layout, sess.Panes)})
+	}
+	return tabs, seq
 }
 
-// saveLayoutSnapshot persists a layout snapshot unless a newer snapshot has
-// already been taken, so concurrent pane closes/splits cannot write an older
-// layout over a newer one.
-func saveLayoutSnapshot(sess *Session, layout *config.SavedLayoutNode, seq uint64) {
-	if sess == nil || layout == nil {
+// saveLayoutSnapshot persists a snapshot unless a newer one has already been
+// taken, so concurrent pane closes/splits cannot write an older layout over a
+// newer one.
+func saveLayoutSnapshot(sess *Session, tabs []*config.SavedTab, seq uint64) {
+	if sess == nil || len(tabs) == 0 {
 		return
 	}
 	sess.persistMu.Lock()
@@ -1306,14 +1519,14 @@ func saveLayoutSnapshot(sess *Session, layout *config.SavedLayoutNode, seq uint6
 	if sess.layoutSeq.Load() != seq {
 		return // a newer snapshot exists; it will (or did) persist itself
 	}
-	saveLayoutToProfile(sess.ProfileID, layout)
+	saveTabsToProfile(sess.ProfileID, tabs)
 }
 
-// saveLayoutToProfile persists a layout snapshot to the profile with the given
-// ID. Profiles are matched strictly by ID: a renamed session used to silently
-// stop persisting because the name-based fallback no longer matched.
-func saveLayoutToProfile(profileID string, savedLayout *config.SavedLayoutNode) {
-	if profileID == "" || savedLayout == nil {
+// saveTabsToProfile persists a tab snapshot to the profile with the given ID.
+// Profiles are matched strictly by ID: a renamed session used to silently stop
+// persisting because the name-based fallback no longer matched.
+func saveTabsToProfile(profileID string, tabs []*config.SavedTab) {
+	if profileID == "" || len(tabs) == 0 {
 		return
 	}
 
@@ -1321,7 +1534,8 @@ func saveLayoutToProfile(profileID string, savedLayout *config.SavedLayoutNode) 
 	err := config.Update(func(cfg *config.Config) error {
 		for i := range cfg.Profiles {
 			if cfg.Profiles[i].ID == profileID {
-				cfg.Profiles[i].SavedLayout = savedLayout
+				cfg.Profiles[i].SavedTabs = tabs
+				cfg.Profiles[i].SavedLayout = tabs[0].Layout
 				updated = true
 				return nil
 			}
@@ -1333,6 +1547,6 @@ func saveLayoutToProfile(profileID string, savedLayout *config.SavedLayoutNode) 
 		return
 	}
 	if updated {
-		log.Printf("[session persistence] Saved layout tree to profile (ProfileID: %s)", profileID)
+		log.Printf("[session persistence] Saved tab layouts to profile (ProfileID: %s)", profileID)
 	}
 }

@@ -532,6 +532,97 @@ body.resizing-sidebar {
   flex-shrink: 0;
 }
 
+/* Session tab bar */
+.tab-bar {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  height: 30px;
+  background-color: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  user-select: none;
+}
+
+.tab-bar.hidden {
+  display: none;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: 200px;
+  padding: 0 8px 0 12px;
+  border-right: 1px solid var(--border);
+  border-top: 2px solid transparent;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.tab:hover {
+  background-color: var(--bg-card);
+}
+
+.tab.active {
+  background-color: #0d0e11;
+  border-top-color: var(--primary);
+  color: var(--text-bright);
+}
+
+.tab.tab-drop-before {
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+
+.tab.tab-drop-after {
+  box-shadow: inset -2px 0 0 var(--primary);
+}
+
+.tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-name-input {
+  width: 120px;
+  padding: 0 4px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--primary);
+  border-radius: 3px;
+  color: var(--text-bright);
+  font: inherit;
+  outline: none;
+}
+
+.tab-close,
+.tab-add {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.tab-close {
+  padding: 0 3px;
+  font-size: 0.7rem;
+}
+
+.tab-add {
+  flex-shrink: 0;
+  padding: 0 12px;
+  font-size: 1rem;
+}
+
+.tab-close:hover,
+.tab-add:hover {
+  color: var(--text-bright);
+}
+
 .terminal-workspace {
   flex: 1;
   position: relative;
@@ -632,125 +723,83 @@ body.resizing-sidebar {
   box-shadow: inset 0 0 0 1px var(--primary);
 }
 
-/* Pane Close Button (Visible and enabled ONLY when Ctrl key is pressed) */
-.pane-close-btn {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 25;
-  width: 22px;
+/* Pane header: title on the left, buttons on the right */
+.pane-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
   height: 22px;
-  padding: 0;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: rgba(26, 29, 36, 0.85);
+  margin: -5px -5px 4px;
+  padding: 0 4px 0 8px;
+  background-color: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border);
   color: var(--text-muted);
-  font-size: 11px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-}
-
-body.ctrl-pressed .pane-element:hover .pane-close-btn {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.pane-close-btn:hover {
-  background: #e06c75;
-  color: #ffffff;
-  border-color: #e06c75;
-}
-
-/* Pane Extension Toolbar (Visible ONLY when Ctrl key is pressed) */
-.pane-toolbar {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  z-index: 25;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease;
-}
-
-body.ctrl-pressed .pane-element:hover .pane-toolbar {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.pane-toolbar-btn {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: rgba(26, 29, 36, 0.85);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.pane-toolbar-btn img {
-  width: 13px;
-  height: 13px;
-  object-fit: contain;
-  pointer-events: none;
-}
-
-.pane-toolbar-btn:hover {
-  background: var(--primary);
-  border-color: var(--primary);
-}
-
-/* Pane toolbar text buttons (hide / move) */
-.pane-toolbar-btn.pane-btn-text {
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1;
-}
-
-.pane-toolbar-btn.pane-btn-text:hover {
-  color: #ffffff;
-}
-
-/* Drag handle: grab it and drop the pane onto another pane to swap positions */
-.pane-drag-handle {
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: rgba(26, 29, 36, 0.85);
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  font-size: 0.75rem;
   cursor: grab;
   user-select: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.pane-drag-handle:hover {
+.pane-element.active > .pane-header {
+  color: var(--text-bright);
+}
+
+.pane-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane-buttons {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pane-element:hover .pane-buttons,
+body.ctrl-pressed .pane-buttons,
+.pane-buttons:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pane-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pane-btn img {
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+}
+
+.pane-btn:hover,
+.pane-btn.on {
   background: var(--primary);
-  border-color: var(--primary);
   color: #ffffff;
 }
 
-.pane-drag-handle:active {
-  cursor: grabbing;
+.pane-btn-close:hover {
+  background: #e06c75;
 }
 
-/* Drag & drop feedback */
+/* Drag & drop feedback: the highlighted part is where the pane will land */
 .pane-element.drag-source {
   opacity: 0.55;
 }
@@ -760,10 +809,39 @@ body.pane-drag-active .pane-element {
   outline-offset: -2px;
 }
 
-.pane-element.drag-over {
-  outline: 2px solid var(--primary) !important;
-  outline-offset: -2px;
-  background: rgba(82, 139, 255, 0.08);
+.pane-element[class*="drop-"]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 24;
+  background: rgba(82, 139, 255, 0.22);
+  border: 2px solid var(--primary);
+  pointer-events: none;
+}
+
+.pane-element.drop-left::after { right: 50%; }
+.pane-element.drop-right::after { left: 50%; }
+.pane-element.drop-top::after { bottom: 50%; }
+.pane-element.drop-bottom::after { top: 50%; }
+.pane-element.drop-center::after { inset: 25%; }
+
+.tab.tab-drop-pane,
+.tab-add.tab-drop-pane {
+  background-color: rgba(82, 139, 255, 0.25);
+}
+
+.tab-dot {
+  color: var(--accent);
+  font-size: 0.6rem;
+}
+
+.tab-dot.bell {
+  color: #e5c07b;
+}
+
+.tab-zoom {
+  color: var(--primary);
+  font-size: 0.75rem;
 }
 
 /* Hidden Panes dropdown (opened from the ▣ Hidden toolbar button). Anchored
@@ -841,10 +919,9 @@ body.pane-drag-active .pane-element {
   align-self: flex-end;
 }
 
-/* Move Pane menu (opened from a pane's ✥ toolbar button). Lists every other
-   visible pane with its layout position so the target is explicit. */
+/* Pane context menu (⋯ button or right-click on a pane header) */
 .move-pane-menu {
-  position: absolute;
+  position: fixed;
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -855,6 +932,8 @@ body.pane-drag-active .pane-element {
   background: rgba(26, 29, 36, 0.98);
   min-width: 220px;
   max-width: 300px;
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
 }
 
@@ -906,7 +985,7 @@ body.pane-drag-active .pane-element {
   flex: 1;
   min-width: 0;
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--text-bright);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -940,6 +1019,7 @@ body.pane-drag-active .pane-element {
 .xterm-instance {
   width: 100%;
   height: 100%;
+  min-height: 0;
   flex: 1;
   overflow: hidden;
   position: relative;

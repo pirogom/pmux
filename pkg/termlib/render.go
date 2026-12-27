@@ -27,6 +27,13 @@ func (s *Screen) renderLine(buf *bytes.Buffer, line Line) {
 		n = len(line)
 	}
 
+	// Leave trailing blanks unwritten. Padding every row to full width makes a
+	// reflowing terminal treat the padding as content, which inserts empty
+	// wrapped rows when narrowed and shifts text sideways when widened again.
+	for n > 0 && line[n-1].isBlank() {
+		n--
+	}
+
 	x := 0
 	for x < n {
 		cell := line[x]
@@ -221,4 +228,9 @@ func (s *Screen) Preamble() []byte {
 		emit(m)
 	}
 	return buf.Bytes()
+}
+
+// isBlank reports whether the cell looks the same as one never written.
+func (c Cell) isBlank() bool {
+	return c.R == 0 || (c.R == ' ' && c.BG == colorDefault && c.Attr == 0)
 }

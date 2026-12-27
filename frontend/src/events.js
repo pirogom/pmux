@@ -1,5 +1,6 @@
-import { state } from './state.js';
-import { refreshSessions, attachToSession, setActivePane, showEmptyState, layoutSignature } from './workspace.js';
+import { state, getActiveTab, findTabByPane } from './state.js';
+import { refreshSessions, attachToSession, setActivePane, showEmptyState, syncWorkspace, isOwnFocusEcho } from './workspace.js';
+import { noteActivity } from './tabs.js';
 import { refreshConfigAndProfiles } from './profiles.js';
 import { applyGitPollInterval } from './git.js';
 import { serverWsUrl } from './api.js';
@@ -25,7 +26,8 @@ export function connectGlobalEventsWS() {
     ws.onopen = () => {
         console.log('[events ws] Connected to global events stream');
         reconnectDelay = 1000;
-        refreshSessions();
+        // Also redraw: the layout may have changed while disconnected.
+        refreshSessions().then(syncWorkspace);
         refreshConfigAndProfiles();
     };
 
@@ -46,9 +48,15 @@ export function connectGlobalEventsWS() {
 
                 // If it's just an active-pane focus change, do NOT tear down or redraw workspace!
                 if (payload.action === 'active-pane') {
+                    if (isOwnFocusEcho(payload.paneId)) return;
                     if (state.activeSession && payload.sessionId === state.activeSession.id) {
-                        state.activeSession.activePaneId = payload.paneId;
-                        if (state.activePaneId !== payload.paneId) {
+                        const tab = findTabByPane(state.activeSession, payload.paneId);
+                        if (!tab) return;
+                        tab.activePaneId = payload.paneId;
+                        // Focus only follows within the tab this window shows.
+                        // ...and only to a pane on screen (not zoomed away or hidden).
+                        if (tab === getActiveTab(state.activeSession) && state.activePaneId !== payload.paneId
+                            && document.getElementById(`pane-box-${payload.paneId}`)) {
                             setActivePane(payload.paneId, false);
                         }
                     }
@@ -61,27 +69,19 @@ export function connectGlobalEventsWS() {
                     return;
                 }
 
-                // Remember the active session's layout before refreshing so
-                // unrelated session events (another session split/closed) do
-                // not tear down and re-render the workspace.
-                const prevActiveId = state.activeSession ? state.activeSession.id : null;
-                const prevSig = state.activeSession ? layoutSignature(state.activeSession.layout) : '';
-
+                // syncWorkspace redraws only if what this window shows changed,
+                // so unrelated session events leave the workspace alone.
                 refreshSessions().then(() => {
                     if (!state.activeSession) {
                         if (state.sessions.length > 0) attachToSession(state.sessions[0].id);
                         else showEmptyState();
                         return;
                     }
-
-                    const activeId = state.activeSession.id;
-                    const activeSig = layoutSignature(state.activeSession.layout);
-                    if (activeId !== prevActiveId || activeSig !== prevSig) {
-                        attachToSession(activeId);
-                    }
-                    // Otherwise refreshSessions already updated the title and
-                    // session list; the terminal DOM is still valid.
+                    syncWorkspace();
                 });
+            } else if (data.type === 'pane_activity') {
+                const payload = data.data || {};
+                noteActivity(payload.sessionId, payload.paneId, payload.bell);
             } else if (data.type === 'profiles_updated' || data.type === 'config_updated') {
                 if (data.type === 'config_updated' && data.data && data.data.gitPollInterval) {
                     applyGitPollInterval(data.data.gitPollInterval);

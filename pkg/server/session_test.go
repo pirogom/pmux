@@ -18,7 +18,7 @@ func TestRemoveLayoutNode(t *testing.T) {
 		t.Fatalf("SplitPane failed: %v", err)
 	}
 
-	b1, _ := json.Marshal(sess.Layout)
+	b1, _ := json.Marshal(sess.Tabs[0].Layout)
 	t.Logf("Before ClosePane Layout: %s", string(b1))
 	t.Logf("Panes count before: %d", len(sess.Panes))
 
@@ -27,15 +27,15 @@ func TestRemoveLayoutNode(t *testing.T) {
 		t.Fatalf("ClosePane failed: %v", err)
 	}
 
-	b2, _ := json.Marshal(sess.Layout)
+	b2, _ := json.Marshal(sess.Tabs[0].Layout)
 	t.Logf("After ClosePane Layout: %s", string(b2))
 	t.Logf("Panes count after: %d", len(sess.Panes))
 
 	if len(sess.Panes) != 1 {
 		t.Errorf("Expected 1 pane after close, got %d", len(sess.Panes))
 	}
-	if sess.Layout.ID != p1.ID {
-		t.Errorf("Expected remaining layout ID to be %s, got %s", p1.ID, sess.Layout.ID)
+	if sess.Tabs[0].Layout.ID != p1.ID {
+		t.Errorf("Expected remaining layout ID to be %s, got %s", p1.ID, sess.Tabs[0].Layout.ID)
 	}
 }
 

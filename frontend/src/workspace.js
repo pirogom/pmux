@@ -1,13 +1,16 @@
 import '@xterm/xterm/css/xterm.css';
 import { Terminal } from '@xterm/xterm';
 import { WebglAddon } from '@xterm/addon-webgl';
-import sshWhiteIcon from './assets/images/ssh-white.svg';
-import { state } from './state.js';
+import { state, getActiveTab, findTabByPane, layoutLeafIds, saveActiveTabs } from './state.js';
+import { renderTabBar, initTabEvents } from './tabs.js';
+import {
+    createPaneHeader, addPaneDropTarget, initPaneEvents, dismissPaneMenu,
+    zoomedPaneId, updatePaneTitle
+} from './pane.js';
 import { dom, addClick } from './dom.js';
 import { apiGet, apiPost, serverWsUrl } from './api.js';
 import { showToast, showConfirm, fallbackCopyTextToClipboard } from './ui.js';
 import { reflowAllPanes, applyViewportClip, sendViewportResize, measureViewport } from './viewport.js';
-import { openSSHManager } from './ssh.js';
 import { closeTodoModal } from './todo.js';
 import { forceGitStatusRefresh, openWorkFolder } from './git.js';
 
@@ -25,7 +28,9 @@ export async function refreshSessions() {
                 throw e;
             }
         }
+        state.sessions.forEach(normalizeSession);
         pruneHiddenPanes(null);
+        pruneActiveTabs();
 
         if (state.activeSession) {
             const updatedActiveSess = state.sessions.find(s => s.id === state.activeSession.id);
@@ -50,10 +55,27 @@ export async function refreshSessions() {
         }
 
         renderSessionList();
+        renderTabBar();
         updateHiddenPanesToolbar();
     } catch (e) {
         console.error('Failed to refresh sessions:', e);
     }
+}
+
+// normalizeSession presents the single layout of a daemon that predates tabs
+// (it keeps running across GUI upgrades) as one tab.
+function normalizeSession(sess) {
+    if (!sess.tabs) {
+        sess.tabs = [{ id: sess.id, name: '', layout: sess.layout, activePaneId: sess.activePaneId }];
+    }
+}
+
+function pruneActiveTabs() {
+    const valid = new Set(state.sessions.map(s => s.id));
+    const stale = Object.keys(state.activeTabs).filter(id => !valid.has(id));
+    if (stale.length === 0) return;
+    stale.forEach(id => delete state.activeTabs[id]);
+    saveActiveTabs();
 }
 
 export function renderSessionList() {
@@ -112,9 +134,10 @@ async function closeSession(sessionId, sessionName) {
         if (state.activeSession && state.activeSession.id === sessionId) {
             state.activeSession = null;
             state.activePaneId = null;
-            dismissMovePaneMenu();
+            dismissPaneMenu();
             closeHiddenDropdown();
             dom.terminalWorkspaceEl.innerHTML = '';
+            renderTabBar();
             dom.emptyStateEl.style.display = 'flex';
             dom.activeSessionTitleEl.textContent = 'No Active Session';
             if (dom.btnRenameSessionEl) dom.btnRenameSessionEl.classList.add('hidden');
@@ -226,7 +249,8 @@ export async function createSessionFromProfile(prof) {
         await refreshSessions();
         if (data && data.session) {
             attachToSession(data.session.id);
-            showToast(`Started session: ${sessionName}`, 'success');
+            if (data.session.warning) showToast(data.session.warning, 'error');
+            else showToast(`Started session: ${sessionName}`, 'success');
         }
     } catch (e) {
         showToast(`Failed to create session: ${e.message || e}`, 'error');
@@ -277,7 +301,7 @@ export function showEmptyState() {
     // No session remains, so every cached terminal can be released.
     [...state.activePanesMap.keys()].forEach(disposePane);
     closeTodoModal();
-    dismissMovePaneMenu();
+    dismissPaneMenu();
     closeHiddenDropdown();
     setSessionTitle('No Active Session');
     if (dom.btnRenameSessionEl) dom.btnRenameSessionEl.classList.add('hidden');
@@ -287,6 +311,7 @@ export function showEmptyState() {
     if (dom.emptyStateEl) dom.emptyStateEl.style.display = 'flex';
     updateHiddenPanesToolbar();
     renderSessionList();
+    renderTabBar();
     forceGitStatusRefresh();
 }
 
@@ -313,46 +338,84 @@ export async function attachToSession(sessionId) {
     cleanupOrphanPanes();
     pruneHiddenPanes(sess);
 
-    // Render Terminal Grid layout. Restore the user's splitter ratios when the
-    // layout shape has not changed since they were saved.
-    applySavedLayoutRatios(sess);
-    dom.terminalWorkspaceEl.innerHTML = '';
+    renderTabBar();
     dom.emptyStateEl.style.display = 'none';
-
-    const layoutContainer = renderLayoutTree(sess.layout, sess);
-    dom.terminalWorkspaceEl.appendChild(layoutContainer || createAllPanesHiddenPlaceholder(sess));
-    dismissMovePaneMenu();
+    renderWorkspace(sess);
+    dismissPaneMenu();
     closeHiddenDropdown();
     updateHiddenPanesToolbar();
+    focusTabPane(sess, getActiveTab(sess)?.activePaneId);
 
-    // Set focus to active pane. If the server's active pane is hidden in this
-    // client, fall back to the first visible pane so the workspace always
-    // keeps a focused terminal (the server-side active pane is not changed —
-    // other clients may still be viewing it).
-    let focusPaneId = sess.activePaneId;
-    if (focusPaneId && isPaneHidden(sess.id, focusPaneId)) {
-        focusPaneId = findNextVisiblePaneId(sess, null);
-    }
-    if (focusPaneId && state.activePanesMap.has(focusPaneId)) {
-        setActivePane(focusPaneId, false);
-    } else {
-        // No focusable pane (e.g. all panes hidden): still refresh git status
-        // for the newly attached session.
-        forceGitStatusRefresh();
-    }
-    
     // Coordinated reflow pass to calculate layout and synchronize ConPTY geometry
     requestAnimationFrame(() => {
         reflowAllPanes(true, false);
     });
 }
 
+// rendered describes what is on screen, so daemon updates redraw only when
+// they change it. renderedTab is the tab whose layout splitter drags mutate.
+let renderedTab = null;
+let rendered = { structure: '', ratios: '' };
+let splitterDragging = false;
+let ratioSaveWarned = false;
+
+function viewSignature(tab) {
+    if (!tab) return { structure: '', ratios: '' };
+    const ratios = [];
+    const walk = (node) => {
+        ratios.push(Math.round((node.ratio || 1) * 1000));
+        (node.children || []).forEach(walk);
+    };
+    walk(tab.layout);
+    return { structure: `${tab.id}|${layoutSignature(tab.layout)}`, ratios: ratios.join() };
+}
+
+// renderWorkspace draws the split layout of the tab this window is looking at,
+// or only its zoomed pane.
+function renderWorkspace(sess) {
+    const tab = getActiveTab(sess);
+    renderedTab = tab;
+    rendered = viewSignature(tab);
+    const zoomed = zoomedPaneId(sess, tab);
+    dom.terminalWorkspaceEl.innerHTML = '';
+    const layoutContainer = tab && renderLayoutTree(zoomed ? { id: zoomed } : tab.layout, sess);
+    dom.terminalWorkspaceEl.appendChild(layoutContainer || createAllPanesHiddenPlaceholder(sess));
+}
+
+// syncWorkspace redraws after a session update changed what this window shows.
+export function syncWorkspace() {
+    const sess = state.activeSession;
+    if (!sess || splitterDragging) return;
+    const next = viewSignature(getActiveTab(sess));
+    if (next.structure !== rendered.structure) attachToSession(sess.id);
+    else if (next.ratios !== rendered.ratios) rerenderActiveLayout();
+}
+
+// focusTabPane focuses the preferred pane of the shown tab. If it is hidden in
+// this client, the first visible pane takes over so the workspace always keeps
+// a focused terminal (the server-side active pane is not changed — other
+// clients may still be viewing it).
+function focusTabPane(sess, preferredId) {
+    const tab = getActiveTab(sess);
+    // A zoomed pane is the only one on screen, whatever was focused before.
+    let paneId = (tab && zoomedPaneId(sess, tab)) || preferredId;
+    if (!paneId || !layoutLeafIds(tab?.layout).includes(paneId) || isPaneHidden(sess.id, paneId)) {
+        paneId = findNextVisiblePaneId(sess, null);
+    }
+    if (paneId && state.activePanesMap.has(paneId)) {
+        setActivePane(paneId, false);
+    } else {
+        // No focusable pane (e.g. all panes hidden): never keep pointing at a
+        // pane of another tab, which split/close actions would then target.
+        state.activePaneId = null;
+        forceGitStatusRefresh();
+    }
+}
+
 // --- Layout Tree & Splitters ---
 
-const LAYOUT_RATIOS_KEY = 'pmux_layout_ratios';
-
 // layoutSignature identifies a layout shape (directions + pane IDs) so saved
-// splitter ratios are only restored when the tree still has the same shape.
+// the workspace knows when the tree on screen is out of date.
 export function layoutSignature(node) {
     if (!node) return '';
     if (node.id) return `L:${node.id}`;
@@ -360,48 +423,23 @@ export function layoutSignature(node) {
     return `B:${node.direction || ''}[${children}]`;
 }
 
-function collectBranchRatios(node, out = []) {
-    if (!node || node.id) return out;
-    out.push(typeof node.ratio === 'number' && node.ratio > 0 ? node.ratio : 1);
-    (node.children || []).forEach(child => collectBranchRatios(child, out));
-    return out;
-}
-
-function applyBranchRatios(node, ratios, cursor) {
-    if (!node || node.id) return;
-    const ratio = ratios[cursor.i++];
-    if (typeof ratio === 'number' && ratio > 0 && ratio <= 1) {
-        node.ratio = ratio;
-    }
-    (node.children || []).forEach(child => applyBranchRatios(child, ratios, cursor));
-}
-
-function applySavedLayoutRatios(sess) {
-    if (!sess || !sess.layout) return;
-    try {
-        const all = JSON.parse(localStorage.getItem(LAYOUT_RATIOS_KEY) || '{}');
-        const saved = all[sess.id];
-        if (!saved || saved.sig !== layoutSignature(sess.layout) || !Array.isArray(saved.ratios)) {
-            return;
-        }
-        applyBranchRatios(sess.layout, saved.ratios, { i: 0 });
-    } catch (e) {
-        // Corrupt/blocked localStorage must never break rendering.
-    }
-}
-
-function saveLayoutRatios(sess) {
-    if (!sess || !sess.layout || !sess.id) return;
-    try {
-        const all = JSON.parse(localStorage.getItem(LAYOUT_RATIOS_KEY) || '{}');
-        all[sess.id] = {
-            sig: layoutSignature(sess.layout),
-            ratios: collectBranchRatios(sess.layout)
-        };
-        localStorage.setItem(LAYOUT_RATIOS_KEY, JSON.stringify(all));
-    } catch (e) {
-        // ignore quota/storage errors
-    }
+// saveRatios sends resized nodes to the daemon, which shares them with other
+// clients and stores them in the profile.
+function saveRatios(nodes) {
+    const sess = state.activeSession;
+    const tab = renderedTab;
+    if (!sess || !tab) return;
+    rendered = viewSignature(tab);
+    apiPost('/api/sessions/tabs/ratios', {
+        sessionId: sess.id,
+        tabId: tab.id,
+        ratios: nodes.map(node => ({ panes: layoutLeafIds(node), ratio: node.ratio }))
+    }).catch(e => {
+        console.warn('Failed to save pane sizes:', e);
+        if (ratioSaveWarned) return;
+        ratioSaveWarned = true;
+        showToast('Pane sizes could not be saved. If pmux was just upgraded, restart the daemon (pmux --stop).', 'error');
+    });
 }
 
 // --- Hidden Panes (client-side view state) ---
@@ -437,7 +475,7 @@ function getHiddenPaneIds(sessionId) {
     return (state.hiddenPanes && state.hiddenPanes[sessionId]) || [];
 }
 
-function isPaneHidden(sessionId, paneId) {
+export function isPaneHidden(sessionId, paneId) {
     return getHiddenPaneIds(sessionId).indexOf(paneId) !== -1;
 }
 
@@ -501,120 +539,13 @@ function renderLayoutTree(node, sess, isRoot = true, fillParent = false) {
             setActivePane(node.id);
         });
 
-        // Drag & drop: dropping this pane onto another pane exchanges their
-        // layout positions. Only the dedicated toolbar handle starts a drag,
-        // so normal terminal text selection is never affected.
-        paneEl.addEventListener('dragover', (e) => {
-            if (!paneDragSourceId || paneDragSourceId === node.id) return;
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
-            paneEl.classList.add('drag-over');
-        });
-        paneEl.addEventListener('dragleave', () => {
-            paneEl.classList.remove('drag-over');
-        });
-        paneEl.addEventListener('drop', (e) => {
-            e.preventDefault();
-            paneEl.classList.remove('drag-over');
-            const srcId = paneDragSourceId || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '');
-            if (srcId && srcId !== node.id && sess.panes[srcId]) {
-                swapPanes(srcId, node.id);
-            }
-        });
-
+        addPaneDropTarget(paneEl, node.id);
         const paneData = sess.panes[node.id];
         if (paneData) {
+            const tab = getActiveTab(sess);
+            paneEl.appendChild(createPaneHeader(paneEl, sess, node.id, zoomedPaneId(sess, tab) === node.id));
             initXtermPane(paneEl, paneData);
         }
-
-        // Pane Extension Toolbar (Visible ONLY when Ctrl key is pressed)
-        const paneToolbar = document.createElement('div');
-        paneToolbar.className = 'pane-toolbar';
-
-        // Drag Handle (drag onto another pane to swap positions)
-        const dragHandle = document.createElement('span');
-        dragHandle.className = 'pane-drag-handle';
-        dragHandle.textContent = '⠿';
-        dragHandle.title = 'Drag onto another pane to swap positions';
-        dragHandle.draggable = true;
-        dragHandle.addEventListener('dragstart', (e) => {
-            paneDragSourceId = node.id;
-            paneEl.classList.add('drag-source');
-            document.body.classList.add('pane-drag-active');
-            if (e.dataTransfer) {
-                e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData('text/plain', node.id);
-            }
-        });
-        dragHandle.addEventListener('dragend', () => {
-            paneDragSourceId = null;
-            paneEl.classList.remove('drag-source');
-            document.body.classList.remove('pane-drag-active');
-            document.querySelectorAll('.pane-element.drag-over').forEach(el => el.classList.remove('drag-over'));
-        });
-        paneToolbar.appendChild(dragHandle);
-
-        const sshToolbarBtn = document.createElement('button');
-        sshToolbarBtn.className = 'pane-toolbar-btn';
-        sshToolbarBtn.title = 'SSH Manager (Ctrl + Click)';
-        const sshToolbarImg = document.createElement('img');
-        sshToolbarImg.src = sshWhiteIcon;
-        sshToolbarImg.alt = 'SSH';
-        sshToolbarBtn.appendChild(sshToolbarImg);
-        sshToolbarBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (!e.ctrlKey && !document.body.classList.contains('ctrl-pressed')) {
-                return;
-            }
-            openSSHManager(sess.id, node.id);
-        });
-        paneToolbar.appendChild(sshToolbarBtn);
-
-        // Hide Pane Button (Visible and enabled ONLY when Ctrl key is pressed)
-        const hideBtn = document.createElement('button');
-        hideBtn.className = 'pane-toolbar-btn pane-btn-text';
-        hideBtn.textContent = '➖';
-        hideBtn.title = 'Hide Pane (Ctrl + Click)';
-        hideBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (!e.ctrlKey && !document.body.classList.contains('ctrl-pressed')) {
-                return;
-            }
-            hidePane(node.id);
-        });
-        paneToolbar.appendChild(hideBtn);
-
-        // Move Pane Button (Visible and enabled ONLY when Ctrl key is pressed)
-        const moveBtn = document.createElement('button');
-        moveBtn.className = 'pane-toolbar-btn pane-btn-text';
-        moveBtn.textContent = '✥';
-        moveBtn.title = 'Move Pane (Ctrl + Click)';
-        moveBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (!e.ctrlKey && !document.body.classList.contains('ctrl-pressed')) {
-                return;
-            }
-            openMovePaneMenu(node.id, moveBtn);
-        });
-        paneToolbar.appendChild(moveBtn);
-        paneEl.appendChild(paneToolbar);
-
-        // Close Pane Button (Visible and enabled ONLY when Ctrl key is pressed)
-        const closeBtn = document.createElement('button');
-        closeBtn.className = 'pane-close-btn';
-        closeBtn.textContent = '✖';
-        closeBtn.title = 'Close Terminal (Ctrl + Click)';
-        closeBtn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            if (!e.ctrlKey && !document.body.classList.contains('ctrl-pressed')) {
-                return;
-            }
-            const confirmed = await showConfirm('Close Terminal', 'Are you sure you want to close this terminal pane?');
-            if (confirmed) {
-                await closePane(sess.id, node.id);
-            }
-        });
-        paneEl.appendChild(closeBtn);
 
         return paneEl;
     }
@@ -622,7 +553,8 @@ function renderLayoutTree(node, sess, isRoot = true, fillParent = false) {
     // Branch Node -> Split Container. Hidden leaves are excluded; a branch
     // left with a single visible child collapses so that child fills the
     // branch's whole area (restoring the pane re-expands the split).
-    const visibleChildren = (node.children || []).filter(c => !(c.id && isPaneHidden(sess.id, c.id)));
+    const visibleChildren = (node.children || [])
+        .filter(c => layoutLeafIds(c).some(id => !isPaneHidden(sess.id, id)));
     if (visibleChildren.length === 0) return null;
 
     const container = document.createElement('div');
@@ -658,68 +590,68 @@ function renderLayoutTree(node, sess, isRoot = true, fillParent = false) {
 }
 
 function makeSplitterResizable(splitter, container, direction, prevNode, nextNode) {
-    let startX = 0, startY = 0;
-    let prevStartSize = 0, nextStartSize = 0;
+    const MIN_SIZE = 40;
 
-    const onMouseDown = (e) => {
+    const apply = (prevRatio) => {
+        const nextRatio = 1 - prevRatio;
+        splitter.previousElementSibling.style.flex = `${prevRatio} 1 0%`;
+        splitter.nextElementSibling.style.flex = `${nextRatio} 1 0%`;
+        prevNode.ratio = prevRatio;
+        nextNode.ratio = nextRatio;
+        reflowAllPanes();
+    };
+
+    splitter.title = 'Drag to resize · double-click to make both sides equal';
+    splitter.addEventListener('dblclick', () => {
+        apply(0.5);
+        saveRatios([prevNode, nextNode]);
+    });
+
+    splitter.addEventListener('mousedown', (e) => {
         e.preventDefault();
         e.stopPropagation();
-
-        splitter.classList.add('dragging');
-        startX = e.clientX;
-        startY = e.clientY;
 
         const prevEl = splitter.previousElementSibling;
         const nextEl = splitter.nextElementSibling;
         if (!prevEl || !nextEl) return;
 
         const isVertical = (direction === 'vertical'); // Left-Right split
-        prevStartSize = isVertical ? prevEl.getBoundingClientRect().width : prevEl.getBoundingClientRect().height;
-        nextStartSize = isVertical ? nextEl.getBoundingClientRect().width : nextEl.getBoundingClientRect().height;
-        const totalSize = prevStartSize + nextStartSize;
+        const size = el => isVertical ? el.getBoundingClientRect().width : el.getBoundingClientRect().height;
+        const prevStart = size(prevEl);
+        const total = prevStart + size(nextEl);
+        if (total <= 2 * MIN_SIZE) return;
+        const start = isVertical ? e.clientX : e.clientY;
+        let moved = false;
+        splitter.classList.add('dragging');
+        splitterDragging = true;
 
         const onMouseMove = (moveEvent) => {
-            const delta = isVertical ? (moveEvent.clientX - startX) : (moveEvent.clientY - startY);
-            let newPrevSize = prevStartSize + delta;
-            let newNextSize = nextStartSize - delta;
-
-            if (newPrevSize < 40) newPrevSize = 40;
-            if (newNextSize < 40) newNextSize = 40;
-
-            const prevRatio = newPrevSize / totalSize;
-            const nextRatio = newNextSize / totalSize;
-
-            prevEl.style.flex = `${prevRatio} 1 0%`;
-            nextEl.style.flex = `${nextRatio} 1 0%`;
-
-            prevNode.ratio = prevRatio;
-            nextNode.ratio = nextRatio;
-
-            // Trigger xterm fit reflow while dragging
-            reflowAllPanes();
+            const delta = (isVertical ? moveEvent.clientX : moveEvent.clientY) - start;
+            if (delta === 0 && !moved) return;
+            moved = true;
+            apply(Math.min(total - MIN_SIZE, Math.max(MIN_SIZE, prevStart + delta)) / total);
         };
 
         const onMouseUp = () => {
             splitter.classList.remove('dragging');
+            splitterDragging = false;
             window.removeEventListener('mousemove', onMouseMove);
             window.removeEventListener('mouseup', onMouseUp);
-
-            saveLayoutRatios(state.activeSession);
-            reflowAllPanes();
+            // Updates that arrived during the drag were skipped: apply them.
+            if (moved) saveRatios([prevNode, nextNode]);
+            else syncWorkspace();
         };
 
         window.addEventListener('mousemove', onMouseMove);
         window.addEventListener('mouseup', onMouseUp);
-    };
-
-    splitter.addEventListener('mousedown', onMouseDown);
+    });
 }
 
 // --- Hide / Restore / Swap Panes ---
 
 // describePane returns a short human label for a pane (its work folder name,
 // falling back to the launch command) used in the hidden-panes list.
-function describePane(pane) {
+export function describePane(pane) {
     if (!pane) return 'Pane';
     const wd = pane.workDir || '';
     if (wd) {
@@ -741,29 +673,25 @@ function findNextVisiblePaneId(sess, excludeId) {
         }
         (node.children || []).forEach(walk);
     };
-    walk(sess.layout);
+    walk(getActiveTab(sess)?.layout);
     return ids.length > 0 ? ids[0] : null;
 }
 
 // rerenderActiveLayout re-renders only the terminal workspace (layout tree +
 // hidden-panes state) without the side effects of a full session attach.
-function rerenderActiveLayout() {
+export function rerenderActiveLayout() {
     const sess = state.activeSession;
     if (!sess) return;
-    dismissMovePaneMenu();
-    dom.terminalWorkspaceEl.innerHTML = '';
-    const layoutContainer = renderLayoutTree(sess.layout, sess);
-    dom.terminalWorkspaceEl.appendChild(layoutContainer || createAllPanesHiddenPlaceholder(sess));
+    dismissPaneMenu();
+    renderWorkspace(sess);
     updateHiddenPanesToolbar();
-    if (state.activePaneId) {
-        setActivePane(state.activePaneId, false);
-    }
+    focusTabPane(sess, state.activePaneId);
     requestAnimationFrame(() => {
         reflowAllPanes(true, false);
     });
 }
 
-function hidePane(paneId) {
+export function hidePane(paneId) {
     const sess = state.activeSession;
     if (!sess || !sess.panes || !sess.panes[paneId]) return;
     if (isPaneHidden(sess.id, paneId)) return;
@@ -776,7 +704,6 @@ function hidePane(paneId) {
     if (state.activePaneId === paneId) {
         const nextId = findNextVisiblePaneId(sess, paneId);
         if (nextId) {
-            sess.activePaneId = nextId;
             setActivePane(nextId, true);
         } else {
             state.activePaneId = null;
@@ -798,26 +725,14 @@ function restorePane(paneId) {
 function restoreAllPanes() {
     const sess = state.activeSession;
     if (!sess) return;
-    delete state.hiddenPanes[sess.id];
+    getActiveHiddenPaneIds().forEach(paneId => removeHiddenPane(sess.id, paneId));
     saveHiddenPanes();
     rerenderActiveLayout();
 }
 
-// collectVisibleLeafIds appends the ids of all visible leaf panes under node
-// in layout order.
-function collectVisibleLeafIds(node, sess, out) {
-    if (!node) return out;
-    if (node.id) {
-        if (!isPaneHidden(sess.id, node.id)) out.push(node.id);
-        return out;
-    }
-    (node.children || []).forEach(child => collectVisibleLeafIds(child, sess, out));
-    return out;
-}
-
 // swapPanes exchanges the layout positions of two panes through the daemon.
 // Pane processes keep running; only their places in the split layout swap.
-async function swapPanes(paneId, targetId) {
+export async function swapPanes(paneId, targetId) {
     const sess = state.activeSession;
     if (!sess) return;
 
@@ -838,127 +753,6 @@ async function swapPanes(paneId, targetId) {
     }
 }
 
-// computePanePositions maps every pane id in the layout to a human-readable
-// position label built from the split tree ("left", "right", "right-top",
-// "left-bottom", ...), so the move menu can show exactly where a pane sits.
-function computePanePositions(sess) {
-    const positions = new Map();
-    const walk = (node, prefix) => {
-        if (!node) return;
-        if (node.id) {
-            positions.set(node.id, prefix || 'center');
-            return;
-        }
-        const labels = node.direction === 'horizontal' ? ['top', 'bottom'] : ['left', 'right'];
-        (node.children || []).forEach((child, i) => {
-            const label = labels[i] || String(i + 1);
-            walk(child, prefix ? `${prefix}-${label}` : label);
-        });
-    };
-    walk(sess.layout, '');
-    return positions;
-}
-
-// --- Move Pane Menu / Drag & Drop ---
-//
-// paneDragSourceId tracks the pane currently being dragged by its toolbar
-// handle; dropping it onto another pane exchanges their layout positions
-// (same daemon API the ✥ move menu uses). closeMovePaneMenuFn dismisses the
-// open move menu — it lists every other visible pane together with its layout
-// position, so the user picks the exact target position instead of guessing
-// what an automatic swap would do.
-
-let paneDragSourceId = null;
-let closeMovePaneMenuFn = null;
-
-function dismissMovePaneMenu() {
-    if (closeMovePaneMenuFn) closeMovePaneMenuFn();
-}
-
-function openMovePaneMenu(paneId, anchorBtn) {
-    dismissMovePaneMenu();
-    const sess = state.activeSession;
-    if (!sess || !sess.panes) return;
-
-    const positions = computePanePositions(sess);
-    // Targets in layout order: every other pane that exists in the layout and
-    // is visible in this client (hidden panes cannot be moved to visibly).
-    const orderedVisible = collectVisibleLeafIds(sess.layout, sess, []);
-    const targets = orderedVisible.filter(id => id !== paneId && !!sess.panes[id]);
-
-    const menu = document.createElement('div');
-    menu.className = 'move-pane-menu';
-
-    const header = document.createElement('div');
-    header.className = 'move-pane-menu-header';
-    const srcLabel = describePane(sess.panes[paneId]);
-    const srcPos = positions.get(paneId) || '?';
-    header.textContent = `Move "${srcLabel}" (${srcPos}) to:`;
-    menu.appendChild(header);
-
-    if (targets.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'move-pane-menu-empty';
-        empty.textContent = 'No other visible pane to move to';
-        menu.appendChild(empty);
-    } else {
-        targets.forEach(targetId => {
-            const item = document.createElement('button');
-            item.className = 'move-pane-menu-item';
-            item.type = 'button';
-
-            const posEl = document.createElement('span');
-            posEl.className = 'move-pane-menu-pos';
-            posEl.textContent = positions.get(targetId) || '?';
-
-            const labelEl = document.createElement('span');
-            labelEl.className = 'move-pane-menu-label';
-            labelEl.textContent = describePane(sess.panes[targetId]);
-            labelEl.title = sess.panes[targetId].workDir || sess.panes[targetId].command || targetId;
-
-            item.appendChild(posEl);
-            item.appendChild(labelEl);
-            item.addEventListener('click', () => {
-                dismissMovePaneMenu();
-                swapPanes(paneId, targetId);
-            });
-            menu.appendChild(item);
-        });
-    }
-
-    // Anchor the menu below its toolbar button, clamped inside the workspace.
-    dom.terminalWorkspaceEl.appendChild(menu);
-    const wsRect = dom.terminalWorkspaceEl.getBoundingClientRect();
-    const btnRect = anchorBtn.getBoundingClientRect();
-    const menuRect = menu.getBoundingClientRect();
-    let left = btnRect.left - wsRect.left;
-    let top = btnRect.bottom - wsRect.top + 4;
-    left = Math.max(4, Math.min(left, wsRect.width - menuRect.width - 4));
-    // Flip above the anchor when the menu would overflow the workspace bottom.
-    if (top + menuRect.height > wsRect.height - 4 && btnRect.top - wsRect.top - menuRect.height - 4 > 0) {
-        top = btnRect.top - wsRect.top - menuRect.height - 4;
-    }
-    menu.style.left = `${left}px`;
-    menu.style.top = `${top}px`;
-
-    const onDocMouseDown = (e) => {
-        if (!menu.contains(e.target)) dismissMovePaneMenu();
-    };
-    const onKeyDown = (e) => {
-        if (e.key === 'Escape') dismissMovePaneMenu();
-    };
-    // Attach after the opening click has finished propagating.
-    setTimeout(() => document.addEventListener('mousedown', onDocMouseDown), 0);
-    document.addEventListener('keydown', onKeyDown);
-
-    closeMovePaneMenuFn = () => {
-        document.removeEventListener('mousedown', onDocMouseDown);
-        document.removeEventListener('keydown', onKeyDown);
-        menu.remove();
-        closeMovePaneMenuFn = null;
-    };
-}
-
 // createAllPanesHiddenPlaceholder is shown when every pane of the session is
 // hidden, so the workspace never looks broken.
 function createAllPanesHiddenPlaceholder(sess) {
@@ -966,7 +760,7 @@ function createAllPanesHiddenPlaceholder(sess) {
     ph.className = 'all-panes-hidden';
     const msg = document.createElement('div');
     msg.className = 'all-panes-hidden-message';
-    msg.textContent = 'All panes in this session are hidden.';
+    msg.textContent = 'All panes in this tab are hidden.';
     const btn = document.createElement('button');
     btn.className = 'btn btn-primary';
     btn.textContent = 'Show all panes';
@@ -987,7 +781,8 @@ let hiddenDropdownEl = null;
 function getActiveHiddenPaneIds() {
     const sess = state.activeSession;
     if (!sess || !sess.panes) return [];
-    return getHiddenPaneIds(sess.id).filter(pid => !!sess.panes[pid]);
+    const tabPaneIds = new Set(layoutLeafIds(getActiveTab(sess)?.layout));
+    return getHiddenPaneIds(sess.id).filter(pid => !!sess.panes[pid] && tabPaneIds.has(pid));
 }
 
 // updateHiddenPanesToolbar refreshes the badge count and the open dropdown.
@@ -1263,6 +1058,13 @@ function initXtermPane(containerEl, paneData) {
 
     term.open(termBox);
 
+    term.onTitleChange((title) => {
+        const entry = state.activePanesMap.get(paneData.id);
+        if (!entry) return;
+        entry.title = title;
+        updatePaneTitle(paneData.id);
+    });
+
     try {
         const webglAddon = new WebglAddon();
         webglAddon.onContextLoss(() => {
@@ -1273,9 +1075,14 @@ function initXtermPane(containerEl, paneData) {
         // WebGL fallback to DOM renderer
     }
 
+    // Delayed focus must not steal it from the pane selected meanwhile (tab
+    // switches render several panes at once) or from a text field in use.
+    const focusIfActive = () => {
+        if (state.activePaneId === paneData.id && !isTypingElsewhere()) term.focus();
+    };
     setTimeout(() => {
         try {
-            term.focus();
+            focusIfActive();
         } catch (e) {}
     }, 100);
 
@@ -1357,7 +1164,7 @@ function initXtermPane(containerEl, paneData) {
             retryCount = 0; // Reset retry count on successful connection
             setTimeout(() => {
                 try {
-                    term.focus();
+                    focusIfActive();
                     // Report this client's own viewport size so the server can
                     // compute the pane's canonical (largest) size. The terminal
                     // buffer itself is sized by the pane-size control message.
@@ -1396,10 +1203,15 @@ function initXtermPane(containerEl, paneData) {
                         return;
                     }
                     if (msg && msg.type === 'pane-size') {
-                        if (msg.cols >= 10 && msg.rows >= 3 && (msg.cols !== term.cols || msg.rows !== term.rows)) {
-                            term.resize(msg.cols, msg.rows);
-                        }
-                        applyViewportClip(termBox, term);
+                        // term.write is queued but term.resize is immediate:
+                        // resize behind the queue so output produced for the
+                        // old width is not parsed (and wrapped) at the new one.
+                        term.write('', () => {
+                            if (msg.cols >= 10 && msg.rows >= 3 && (msg.cols !== term.cols || msg.rows !== term.rows)) {
+                                term.resize(msg.cols, msg.rows);
+                            }
+                            applyViewportClip(termBox, term);
+                        });
                         // Re-report this client's viewport now that the
                         // canonical size is known. A freshly attached client's
                         // earlier onopen report may have been skipped because
@@ -1559,7 +1371,7 @@ function initXtermPane(containerEl, paneData) {
     });
 }
 
-async function closePane(sessionId, paneId) {
+export async function closePane(sessionId, paneId) {
     try {
         if (window.go && window.go.main && window.go.main.App && window.go.main.App.ClosePane) {
             await window.go.main.App.ClosePane(sessionId, paneId);
@@ -1582,16 +1394,42 @@ async function closePane(sessionId, paneId) {
     }
 }
 
+// isTypingElsewhere reports a text field outside the terminals holding focus.
+function isTypingElsewhere() {
+    const el = document.activeElement;
+    if (!el || el.closest('.pane-element')) return false;
+    return el.matches('input, textarea, select') || el.isContentEditable;
+}
+
+// Focus changes this window announced and has not yet seen echoed back.
+let sentFocus = [];
+
+// isOwnFocusEcho consumes the daemon's echo of a change made here. Acting on a
+// late echo would pull focus back to a pane the user has already left.
+export function isOwnFocusEcho(paneId) {
+    const now = Date.now();
+    sentFocus = sentFocus.filter(f => now - f.at < 2000);
+    const i = sentFocus.findIndex(f => f.paneId === paneId);
+    if (i === -1) return false;
+    sentFocus.splice(i, 1);
+    return true;
+}
+
 export function setActivePane(paneId, notifyServer = true) {
     const prevPaneId = state.activePaneId;
     state.activePaneId = paneId;
+    const tab = findTabByPane(state.activeSession, paneId);
+    // Only a real change is broadcast back, so only that needs remembering.
+    if (notifyServer && tab && tab.activePaneId !== paneId) sentFocus.push({ paneId, at: Date.now() });
+    if (tab) tab.activePaneId = paneId;
     document.querySelectorAll('.pane-element').forEach(el => el.classList.remove('active'));
     const box = document.getElementById(`pane-box-${paneId}`);
     if (box) box.classList.add('active');
 
     if (state.activePanesMap.has(paneId)) {
-        const p = state.activePanesMap.get(paneId);
-        p.term.focus();
+        // Redraws caused by another window must not move the user's typing
+        // (a commit message, say) into the shell.
+        if (!isTypingElsewhere()) state.activePanesMap.get(paneId).term.focus();
     }
     // Re-selecting the same pane (e.g. when re-attaching to the active
     // session after a layout change) must not clear the Git panel; the git
@@ -1725,6 +1563,8 @@ export function initWorkspaceEvents() {
 
     initSidebarResizer();
     initCollapsibleSidebarSections();
+    initTabEvents();
+    initPaneEvents();
 
     addClick('btn-split-v', () => {
         if (state.activeSession && state.activePaneId) {

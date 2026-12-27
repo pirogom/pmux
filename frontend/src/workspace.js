@@ -1,6 +1,7 @@
 import '@xterm/xterm/css/xterm.css';
 import { Terminal } from '@xterm/xterm';
 import { WebglAddon } from '@xterm/addon-webgl';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { state, getActiveTab, findTabByPane, layoutLeafIds, saveActiveTabs } from './state.js';
 import { renderTabBar, initTabEvents } from './tabs.js';
 import {
@@ -1053,8 +1054,15 @@ function initXtermPane(containerEl, paneData) {
         },
         cursorBlink: true,
         alternateScroll: true,
-        allowProposedApi: true
+        allowProposedApi: true,
+        // Rows gained by growing are blank, like in the ConPTY host. The build
+        // number is that of a Windows whose ConPTY supports line wrapping, which
+        // the bundled host does everywhere.
+        windowsPty: { backend: 'conpty', buildNumber: 22621 }
     });
+    // Character widths must match the daemon's screen model (pkg/termlib).
+    term.loadAddon(new Unicode11Addon());
+    term.unicode.activeVersion = '11';
 
     term.open(termBox);
 
@@ -1140,8 +1148,9 @@ function initXtermPane(containerEl, paneData) {
             // On (re)connect the xterm buffer may still hold the previous
             // screen. Replaying the history buffer on top of stale state
             // diverges for incremental TUI updates (claude, vim, ...), so
-            // start from a clean terminal before any replay/redraw arrives.
-            try { term.reset(); } catch (e) {}
+            // start from a clean terminal. Reset through the write queue (RIS):
+            // term.reset() would run before output that is still queued.
+            safeTermWrite(new Uint8Array([0x1b, 0x63]));
 
             console.log(`WebSocket connected to pane ${paneData.id} at ${wsUrl}`);
             isReplayingHistory = true;
@@ -1195,11 +1204,6 @@ function initXtermPane(containerEl, paneData) {
                     const msg = JSON.parse(event.data);
                     if (msg && msg.type === 'history-end') {
                         isReplayingHistory = false;
-                        // Ask the daemon for a ConPTY full redraw so the
-                        // visible screen converges to the authoritative screen
-                        // state. This clears ghosting left by the history
-                        // replay.
-                        requestRedraw();
                         return;
                     }
                     if (msg && msg.type === 'pane-size') {

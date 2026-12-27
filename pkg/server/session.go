@@ -125,7 +125,7 @@ type Pane struct {
 	// from this parsed state (scrollback + visible screen) rather than by
 	// replaying raw bytes, which diverges from the live screen for incremental
 	// TUI updates. The parser also maintains the active VT private-mode state
-	// used to build the attach preamble (renderPreamble). screenMu serialises
+	// used to resynchronise clients (renderResync). screenMu serialises
 	// model access between the read loop (writer) and client attach/resize
 	// (readers). Lock order: pane.mu -> screenMu.
 	screen   *termlib.Screen
@@ -214,29 +214,15 @@ func (p *Pane) feedScreen(chunk []byte) (bell bool) {
 
 // renderResync returns the byte stream a reconnecting client writes to a freshly
 // reset terminal to reconstruct the pane: scrollback history followed by the
-// visible screen. Returns nil when the model has not been initialised.
+// visible screen, with all modes. Returns nil when the model has not been
+// initialised.
 func (p *Pane) renderResync() []byte {
 	p.screenMu.Lock()
 	defer p.screenMu.Unlock()
-	if p.screen == nil {
+	if p.parser == nil {
 		return nil
 	}
-	return p.screen.RenderResync()
-}
-
-// renderPreamble returns the DECSET sequences that put a freshly reset client
-// terminal into the same private-mode state as the shadow screen (alternate
-// buffer, mouse tracking, bracketed paste, ...). Derived from the parser's
-// state machine rather than a byte scan, so it cannot false-positive on mode
-// patterns embedded in OSC/DCS strings. Callers must hold pane.mu (lock order
-// pane.mu -> screenMu) so the preamble and resync reflect the same model state.
-func (p *Pane) renderPreamble() []byte {
-	p.screenMu.Lock()
-	defer p.screenMu.Unlock()
-	if p.screen == nil {
-		return nil
-	}
-	return p.screen.Preamble()
+	return p.parser.Resync()
 }
 
 // resizeScreen keeps the shadow screen model in step with the pane's canonical
@@ -332,6 +318,20 @@ func (p *Pane) CloseInput() {
 	p.inOnce.Do(func() {
 		close(p.inDone)
 	})
+}
+
+// resyncClient queues a full resync, behind the output already queued for that
+// client. It makes a manual refresh authoritative: ConPTY repaints nothing for a
+// plain shell screen.
+func (p *Pane) resyncClient(conn *websocket.Conn) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if cv := p.Clients[conn]; cv != nil {
+		select {
+		case cv.ch <- append([]byte("\x1bc"), p.renderResync()...):
+		default: // the next output chunk disconnects a client this far behind
+		}
+	}
 }
 
 // TriggerForceRedraw records the given size and schedules a full ConPTY
@@ -1093,8 +1093,7 @@ func (p *Pane) readLoop() {
 			// captured by a resync snapshot AND queued as live output to that
 			// client — which would deliver it twice and ghost freshly created
 			// panes whose shell is still emitting startup output. The parser
-			// also maintains the active VT mode state behind the attach
-			// preamble (see Pane.renderPreamble).
+			// also maintains the modes that belong to the resync.
 			bell := p.feedScreen(chunk)
 			notify := p.onActivity != nil && p.activityDue(bell, time.Now())
 

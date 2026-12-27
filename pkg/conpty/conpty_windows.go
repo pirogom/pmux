@@ -401,7 +401,8 @@ func (c *ConPTY) resizeLocked(cols, rows int) error {
 	return nil
 }
 
-// ForceRedraw momentarily alters cols to force Win32 ConPTY to emit a full screen redraw stream.
+// ForceRedraw momentarily alters cols so that the program repaints its screen. The bundled
+// ConPTY host emits nothing by itself, so this has no effect on a plain shell prompt.
 func (c *ConPTY) ForceRedraw(cols, rows int) error {
 	if cols <= 0 || rows <= 0 {
 		return nil

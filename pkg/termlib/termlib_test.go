@@ -15,7 +15,7 @@ func feed(s *Screen, data string) {
 // trailing spaces trimmed).
 func rowText(s *Screen, y int) string {
 	lines := s.active()
-	row := (*lines)[y]
+	row := lines[y].Cells
 	var sb strings.Builder
 	for x := 0; x < s.cols; x++ {
 		r := row[x].R
@@ -28,10 +28,11 @@ func rowText(s *Screen, y int) string {
 }
 
 func scrollbackText(s *Screen) []string {
-	out := make([]string, 0, len(s.scrollback))
-	for _, line := range s.scrollback {
+	history := s.main.lines[:s.main.base]
+	out := make([]string, 0, len(history))
+	for _, line := range history {
 		var sb strings.Builder
-		for _, c := range line {
+		for _, c := range line.Cells {
 			r := c.R
 			if r == 0 {
 				r = ' '
@@ -76,8 +77,8 @@ func TestCursorAddressing(t *testing.T) {
 	}
 	// The X should be at column 5 (0-based index 4).
 	lines := s.active()
-	if (*lines)[2][4].R != 'X' {
-		t.Errorf("cell (4,2) = %q, want 'X'", (*lines)[2][4].R)
+	if lines[2].Cells[4].R != 'X' {
+		t.Errorf("cell (4,2) = %q, want 'X'", lines[2].Cells[4].R)
 	}
 }
 
@@ -130,12 +131,12 @@ func TestSGRColors(t *testing.T) {
 	s := NewScreen(10, 2)
 	feed(s, "\x1b[31mR\x1b[0m")
 	lines := s.active()
-	cell := (*lines)[0][0]
+	cell := lines[0].Cells[0]
 	if cell.FG != 1 {
 		t.Errorf("fg = %d, want 1 (red)", cell.FG)
 	}
 	feed(s, "\r\n\x1b[38;2;10;20;30mT")
-	cell = (*lines)[1][0]
+	cell = lines[1].Cells[0]
 	want := packTrueColor(10, 20, 30)
 	if cell.FG != want {
 		t.Errorf("truecolor fg = %d, want %d", cell.FG, want)
@@ -152,7 +153,7 @@ func TestAlternateBuffer(t *testing.T) {
 	if !s.AltBuffer() {
 		t.Error("should be in alt buffer after ?1049h")
 	}
-	feed(s, "alt content")
+	feed(s, "\x1b[Halt content") // the cursor position carries over
 	if got := rowText(s, 0); got != "alt content" {
 		t.Errorf("alt row0 = %q", got)
 	}
@@ -226,7 +227,7 @@ func TestWideCharsKorean(t *testing.T) {
 	s := NewScreen(20, 3)
 	feed(s, "한글")
 	lines := s.active()
-	row := (*lines)[0]
+	row := lines[0].Cells
 	if row[0].R != '한' {
 		t.Errorf("cell0 = %q, want '한'", row[0].R)
 	}
@@ -251,8 +252,8 @@ func TestUTF8SplitAcrossWrites(t *testing.T) {
 		_, _ = p.Write([]byte{b})
 	}
 	lines := s.active()
-	if (*lines)[0][0].R != '한' {
-		t.Errorf("split UTF-8 rune = %q, want '한'", (*lines)[0][0].R)
+	if lines[0].Cells[0].R != '한' {
+		t.Errorf("split UTF-8 rune = %q, want '한'", lines[0].Cells[0].R)
 	}
 }
 
@@ -278,7 +279,7 @@ func TestRenderResyncContainsContent(t *testing.T) {
 	}
 	// The stream must end by positioning the cursor where the model has it:
 	// after "bbb" on row 2 that is CUP 2;4 (1-based).
-	if !strings.HasSuffix(out, "\x1b[2;4H") {
+	if !strings.HasSuffix(out, "\x1b[2;4H\x1b[0m") {
 		t.Errorf("RenderResync must end with CUP 2;4, tail = %q", out[max(0, len(out)-12):])
 	}
 }
@@ -297,15 +298,14 @@ func TestRenderResyncWrittenSpacesKeepBackground(t *testing.T) {
 	}
 }
 
-func TestRenderResyncErasedCellsStillUseDefaultBackground(t *testing.T) {
-	// The written-space change must not regress the ghosting fix: cells
-	// cleared by ED (R == 0) carry a stale background snapshot and must still
-	// render with the terminal default.
+func TestRenderResyncErasedCellsKeepBackground(t *testing.T) {
+	// Programs paint whole regions by erasing with a background color, and
+	// nothing repaints them after a resync.
 	s := NewScreen(10, 3)
-	feed(s, "\x1b[41m\x1b[2J")
+	feed(s, "\x1b[41m\x1b[2J\x1b[0m")
 	out := string(s.RenderResync())
-	if strings.Contains(out, "41") {
-		t.Errorf("erased cells must not emit the stale background (41): %q", out)
+	if got := strings.Count(out, "\x1b[0;41m\x1b[10X"); got != 3 {
+		t.Errorf("painted rows = %d, want 3: %q", got, out)
 	}
 }
 
@@ -318,8 +318,8 @@ func TestCSIMalformedSequenceBounds(t *testing.T) {
 	if _, err := p.Write([]byte(huge)); err != nil {
 		t.Fatalf("Write failed: %v", err)
 	}
-	if len(p.csiParams) > maxCSIParams {
-		t.Fatalf("csiParams grew beyond the cap: %d > %d", len(p.csiParams), maxCSIParams)
+	if len(p.params) > maxCSIParams {
+		t.Fatalf("csiParams grew beyond the cap: %d > %d", len(p.params), maxCSIParams)
 	}
 	// The parser must stay usable afterwards.
 	if _, err := p.Write([]byte("\x1b[2J\x1b[1;1Hok")); err != nil {
@@ -336,8 +336,8 @@ func TestCSIDigitOverflowSaturates(t *testing.T) {
 	if _, err := p.Write([]byte("\x1b[12345678901234567890")); err != nil {
 		t.Fatalf("Write failed: %v", err)
 	}
-	if p.csiCur < 0 || p.csiCur > maxCSIParmValue*10+9 {
-		t.Errorf("parameter accumulation overflowed: %d", p.csiCur)
+	if v := p.params[0].value; v < 0 || v > maxCSIParmValue*10+9 {
+		t.Errorf("parameter accumulation overflowed: %d", v)
 	}
 }
 
@@ -353,7 +353,7 @@ func TestMixedFastPathAndControlBytes(t *testing.T) {
 	// row1 holds wide runes; assert cells directly (rowText expands the wide
 	// runes' continuation cells into spaces).
 	lines := s.active()
-	row := (*lines)[1]
+	row := lines[1].Cells
 	if row[0].R != '한' || row[2].R != '글' {
 		t.Errorf("row1 wide runes = %q, %q, want '한', '글'", row[0].R, row[2].R)
 	}
@@ -370,7 +370,7 @@ func TestUTF8SplitAtFastPathBoundary(t *testing.T) {
 	_, _ = p.Write([]byte("a\xed"))     // 'a' + lead byte of 한
 	_, _ = p.Write([]byte("\x95\x9cb")) // rest of 한 + 'b'
 	lines := s.active()
-	row := (*lines)[0]
+	row := lines[0].Cells
 	if row[0].R != 'a' || row[1].R != '한' || row[3].R != 'b' {
 		t.Errorf("row0 cells wrong, want 'a'/'한'/'b' at 0/1/3, rowText = %q", rowText(s, 0))
 	}
@@ -411,7 +411,7 @@ func TestRestoreCursorBeforeSaveUsesDefaultColors(t *testing.T) {
 	// DECRC without a preceding DECSC must not resurrect the zero-value
 	// (black) SGR state either.
 	s := NewScreen(20, 3)
-	s.RestoreCursor()
+	s.restoreCursor()
 	feed(s, "Q")
 	out := string(s.RenderResync())
 	if strings.Contains(out, "30") || strings.Contains(out, "40") {
@@ -419,19 +419,12 @@ func TestRestoreCursorBeforeSaveUsesDefaultColors(t *testing.T) {
 	}
 }
 
-func TestRenderResyncBlankCellsUseDefaultBackground(t *testing.T) {
-	s := NewScreen(10, 3)
-	// Set a red background then erase the screen: every blank cell in the
-	// model now carries the stale red background. A live stream would repaint
-	// these cells, but a resync renders the grid verbatim, so blank cells must
-	// render with the terminal default background instead of the stored one.
-	feed(s, "\x1b[41m\x1b[2J")
-	out := string(s.RenderResync())
-	if strings.Contains(out, "41") {
-		t.Errorf("RenderResync emitted stale background (41) for blank cells: %q", out)
-	}
+func TestRenderResyncDoesNotPadBlankRows(t *testing.T) {
 	// Blank rows keep their place but are not padded with spaces: a reflowing
 	// client would treat the padding as content and shift text on resize.
+	s := NewScreen(10, 3)
+	feed(s, "\x1b[3;1H")
+	out := string(s.RenderResync())
 	if strings.Count(out, "\r\n") != 2 {
 		t.Errorf("RenderResync did not keep all rows: %q", out)
 	}
@@ -440,35 +433,30 @@ func TestRenderResyncBlankCellsUseDefaultBackground(t *testing.T) {
 	}
 }
 
-func TestRenderResyncAltBufferOmitsScrollback(t *testing.T) {
+func TestRenderResyncAltBufferKeepsMainBuffer(t *testing.T) {
 	s := NewScreen(20, 3)
-	// Build main-buffer scrollback (rows=3, so early lines scroll off).
 	feed(s, "old1\r\nold2\r\nold3\r\nold4")
-	// Switch to the alternate buffer and render a TUI screen there.
-	feed(s, "\x1b[?1049h")
-	feed(s, "ALTSCREEN")
+	feed(s, "\x1b[?1049h\x1b[HALTSCREEN")
 
-	out := string(s.RenderResync())
-	if strings.Contains(out, "old1") || strings.Contains(out, "old2") || strings.Contains(out, "old4") {
-		t.Errorf("RenderResync must omit main-buffer scrollback while the alt buffer is active, got %q", out)
+	// The main buffer must be there when the program leaves the alternate one,
+	// but must not leak into it.
+	main, alt, ok := strings.Cut(string(s.RenderResync()), "\x1b[?1047h")
+	if !ok || !strings.Contains(main, "old1") || !strings.Contains(main, "old4") {
+		t.Errorf("main buffer missing: %q", main)
 	}
-	if !strings.Contains(out, "ALTSCREEN") {
-		t.Errorf("RenderResync must include the active (alt) screen, got %q", out)
+	if strings.Contains(alt, "old") || !strings.Contains(alt, "ALTSCREEN") {
+		t.Errorf("alternate buffer wrong: %q", alt)
 	}
 }
 
-func TestPreamble(t *testing.T) {
+func TestRenderResyncModes(t *testing.T) {
 	s := NewScreen(10, 3)
-	feed(s, "\x1b[?1049h\x1b[?2004h\x1b[?1006h")
-	pre := string(s.Preamble())
-	for _, want := range []string{"\x1b[?1049h", "\x1b[?2004h", "\x1b[?1006h"} {
-		if !strings.Contains(pre, want) {
-			t.Errorf("preamble missing %q: %q", want, pre)
+	feed(s, "\x1b[?1049h\x1b[?2004h\x1b[?1006h\x1b[?25l\x1b[?7l")
+	out := string(s.RenderResync())
+	for _, want := range []string{"\x1b[?1047h", "\x1b[?2004h", "\x1b[?1006h", "\x1b[?25l", "\x1b[?7l"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("resync missing %q: %q", want, out)
 		}
-	}
-	// Alternate buffer must come before other modes.
-	if strings.Index(pre, "\x1b[?1049h") > strings.Index(pre, "\x1b[?2004h") {
-		t.Error("alt buffer mode should be emitted before bracketed paste")
 	}
 }
 

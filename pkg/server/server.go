@@ -978,14 +978,10 @@ func (s *Server) handleWSPane(w http.ResponseWriter, r *http.Request) {
 	// at once, doubling it and ghosting freshly created panes.
 	sendCh := make(chan []byte, 1024)
 	var canonicalCols, canonicalRows int
-	var preamble, resync []byte
+	var resync []byte
 	pane.mu.Lock()
 	pane.Clients[conn] = &clientView{conn: conn, ch: sendCh}
 	canonicalCols, canonicalRows = pane.Cols, pane.Rows
-	// Preamble and resync are snapshotted from the same parser state under
-	// one lock hold, so the client's private modes and screen content are
-	// consistent with each other (and with the live stream that follows).
-	preamble = pane.renderPreamble()
 	resync = pane.renderResync()
 	pane.mu.Unlock()
 
@@ -993,8 +989,8 @@ func (s *Server) handleWSPane(w http.ResponseWriter, r *http.Request) {
 		s.sessionMgr.HandleClientDetach(paneID, conn)
 	}()
 
-	// Tell the client the pane's canonical terminal size BEFORE the preamble
-	// and history replay, so it can size its terminal buffer correctly.
+	// Tell the client the pane's canonical terminal size BEFORE the
+	// history replay, so it can size its terminal buffer correctly.
 	// Clients whose viewport is smaller than this size render a clipped
 	// viewport into the canonical screen (tmux `window-size largest` model).
 	if canonicalCols >= 10 && canonicalRows >= 3 {
@@ -1003,18 +999,13 @@ func (s *Server) handleWSPane(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Send active VT mode preamble (e.g. Alternate Buffer, SGR Mouse, Bracketed Paste) before the resync stream.
-	if len(preamble) > 0 {
-		_ = safeWriteWSBinary(conn, preamble)
-	}
-
-	// Resynchronise the client from the parsed shadow screen model (scrollback
-	// history + visible screen) instead of replaying the raw byte ring. Replaying
+	// Resynchronise the client from the parsed shadow screen model (both
+	// buffers, scrollback, cursor and modes) instead of replaying the raw byte ring. Replaying
 	// raw bytes on top of a live terminal diverges from the actual screen for
 	// incremental TUI updates (claude, vim, ...), which is what left ghosting
 	// after a sleep/wake reconnect. The client resets its terminal on connect and
-	// writes this stream; it then requests a ConPTY full redraw on "history-end"
-	// as an authoritative safety net for the visible screen.
+	// writes this stream. No ConPTY redraw follows: the host emits nothing for a
+	// shell screen, and makes full-screen programs repaint at two widths.
 	if len(resync) > 0 {
 		_ = safeWriteWSBinary(conn, resync)
 	}
@@ -1086,6 +1077,7 @@ func (s *Server) handleWSPane(w http.ResponseWriter, r *http.Request) {
 					// the client's viewport first, then force a full redraw
 					// of the ConPTY at the canonical size.
 					if wsMsg.Cols > 0 && wsMsg.Rows > 0 {
+						pane.resyncClient(conn)
 						cCols, cRows := s.sessionMgr.HandleClientResize(paneID, conn, wsMsg.Cols, wsMsg.Rows)
 						if pane.PTY != nil && cCols >= 10 && cRows >= 3 {
 							pane.TriggerForceRedraw(cCols, cRows)

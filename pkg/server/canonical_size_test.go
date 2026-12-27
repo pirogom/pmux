@@ -27,7 +27,7 @@ func newManualPane(sm *SessionManager, sessionID, paneID string, cols, rows int)
 }
 
 // dialPaneWS connects a client to the pane's websocket endpoint and reads the
-// mandatory initial pane-size frame (sent before preamble/history).
+// mandatory initial pane-size frame (sent before the history).
 func dialPaneWS(t *testing.T, sm *SessionManager, paneID string) *websocket.Conn {
 	t.Helper()
 	s := &Server{sessionMgr: sm}
@@ -243,7 +243,7 @@ func TestWSPane_SendsPaneSizeBeforeHistoryAndBroadcastOnChange(t *testing.T) {
 	defer cancel()
 
 	// First frame must be the canonical pane-size control message (text),
-	// preceding any binary history/preamble data
+	// preceding any binary history data
 	if cols, rows := readPaneSize(t, ctx, conn); cols != 80 || rows != 24 {
 		t.Fatalf("initial pane-size must be 80x24, got %dx%d", cols, rows)
 	}

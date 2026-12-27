@@ -220,7 +220,6 @@ function startTodoEdit(index) {
 }
 
 export function initTodoEvents() {
-    addClick('btn-toggle-todo', () => openTodoModal());
     addClick('btn-close-todo', closeTodoModal);
     addClick('btn-add-todo', () => todoAddItem());
     addClick('btn-delete-all-todo', () => todoDeleteAll());

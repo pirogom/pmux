@@ -239,7 +239,6 @@ async function deleteNote(id) {
 export function initNoteEvents() {
     initQuill();
 
-    addClick('btn-toggle-note', () => openNoteModal());
     addClick('btn-close-note', closeNoteModal);
     addClick('btn-note-add', () => noteAddItem());
 

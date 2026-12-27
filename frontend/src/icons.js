@@ -3,12 +3,12 @@
 import {
     AppWindow, ArrowDown, ArrowDownToLine, ArrowLeftRight, ArrowUp, ArrowUpFromLine,
     Baseline, Bell, Bold, CaseSensitive, Check, ChevronDown, ChevronRight, ChevronsUpDown,
-    Circle, CircleCheck, CircleX, ClipboardPaste, CloudDownload, Columns2, Command, Copy,
+    Circle, CircleCheck, CircleX, ClipboardPaste, CloudDownload, Columns2, Copy,
     Download, Ellipsis, Eraser, Eye, EyeOff, FileDiff, Flag, Folder, FolderOpen,
     FolderPlus, GitBranch, Highlighter, Info, Italic, Keyboard, Link, List,
     ListOrdered, ListTodo, Lock, Maximize2, Minimize2, Minus, NotebookPen, PanelLeft,
     Pencil, Plus, Power, RefreshCw, Regex, RemoveFormatting, RotateCcw, Rows2, Search,
-    Server, Settings, SquareCode, SquareTerminal, Strikethrough, Terminal,
+    Server, Settings, SquareChevronRight, SquareCode, SquareTerminal, Strikethrough, Terminal,
     TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart, TextQuote,
     TextSelect, Trash2, TriangleAlert, Underline, Upload, X, Zap
 } from 'lucide';
@@ -20,7 +20,7 @@ const ICONS = {
     'chevron-down': ChevronDown, 'chevron-right': ChevronRight, 'chevrons-up-down': ChevronsUpDown,
     circle: Circle, 'circle-check': CircleCheck, 'circle-x': CircleX,
     'clipboard-paste': ClipboardPaste, 'cloud-download': CloudDownload, 'columns-2': Columns2,
-    command: Command, copy: Copy, download: Download, ellipsis: Ellipsis, eraser: Eraser,
+    copy: Copy, download: Download, ellipsis: Ellipsis, eraser: Eraser,
     eye: Eye, 'eye-off': EyeOff, 'file-diff': FileDiff, flag: Flag, folder: Folder,
     'folder-open': FolderOpen, 'folder-plus': FolderPlus, 'git-branch': GitBranch,
     highlighter: Highlighter, info: Info, italic: Italic, keyboard: Keyboard, link: Link,
@@ -29,7 +29,7 @@ const ICONS = {
     'panel-left': PanelLeft, pencil: Pencil, plus: Plus, power: Power, 'refresh-cw': RefreshCw,
     regex: Regex, 'remove-formatting': RemoveFormatting, 'rotate-ccw': RotateCcw, 'rows-2': Rows2,
     search: Search, server: Server, settings: Settings, 'square-code': SquareCode,
-    'square-terminal': SquareTerminal, strikethrough: Strikethrough, terminal: Terminal,
+    'square-chevron-right': SquareChevronRight, 'square-terminal': SquareTerminal, strikethrough: Strikethrough, terminal: Terminal,
     'text-align-center': TextAlignCenter, 'text-align-end': TextAlignEnd,
     'text-align-justify': TextAlignJustify, 'text-align-start': TextAlignStart,
     'text-quote': TextQuote, 'text-select': TextSelect, 'trash-2': Trash2,

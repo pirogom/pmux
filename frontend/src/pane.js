@@ -1,6 +1,7 @@
 import { state, getActiveTab, findTabByPane, layoutLeafIds } from './state.js';
 import { showToast, showConfirm } from './ui.js';
 import { iconButton } from './icons.js';
+import { withKeys, keysFor, navOverrides, setShortcutOverrides } from './commands.js';
 import { openMenu } from './menu.js';
 import { openSSHManager } from './ssh.js';
 import {
@@ -88,8 +89,8 @@ function headerButton(iconName, title, onClick) {
     return btn;
 }
 
-async function confirmClose(sessionId, paneId) {
-    if (await showConfirm('Close Terminal', 'Close this pane? The program running in it will be ended.', { danger: true, confirmLabel: 'Close' })) {
+export async function confirmClose(sessionId, paneId) {
+    if (await showConfirm('Close Pane', 'Close this pane? The program running in it will be ended.', { danger: true, confirmLabel: 'Close' })) {
         await closePane(sessionId, paneId);
     }
 }
@@ -100,6 +101,11 @@ export function createPaneHeader(paneEl, sess, paneId, zoomed) {
     header.draggable = true;
     header.title = 'Drag to move · double-click to zoom · right-click for more';
 
+    const lock = headerButton('lock', withKeys('All keys go to this pane. Click to turn off', 'pane.lock'), () => togglePaneLock(paneId));
+    lock.classList.add('pane-lock');
+    lock.classList.toggle('hidden', !isPaneLocked(paneId));
+    header.appendChild(lock);
+
     // Titles come from the terminal program: text only, never HTML.
     const title = document.createElement('span');
     title.className = 'pane-title';
@@ -109,12 +115,12 @@ export function createPaneHeader(paneEl, sess, paneId, zoomed) {
     const buttons = document.createElement('span');
     buttons.className = 'pane-buttons';
     buttons.appendChild(headerButton('server', 'SSH Manager', () => openSSHManager(sess.id, paneId)));
-    const zoom = headerButton(zoomed ? 'minimize-2' : 'maximize-2', `${zoomed ? 'Unzoom' : 'Zoom'} (Ctrl + Shift + Enter)`, () => toggleZoom(paneId));
+    const zoom = headerButton(zoomed ? 'minimize-2' : 'maximize-2', withKeys(zoomed ? 'Unzoom' : 'Zoom', 'pane.zoom'), () => toggleZoom(paneId));
     zoom.classList.toggle('on', zoomed);
     buttons.appendChild(zoom);
     buttons.appendChild(headerButton('eye-off', 'Hide Pane', () => hidePane(paneId)));
     buttons.appendChild(headerButton('ellipsis', 'Pane Menu', (btn) => openPaneMenu(paneId, { anchor: btn })));
-    const close = headerButton('x', 'Close Terminal', () => confirmClose(sess.id, paneId));
+    const close = headerButton('x', withKeys('Close Pane', 'pane.close'), () => confirmClose(sess.id, paneId));
     close.classList.add('pane-btn-close');
     buttons.appendChild(close);
     header.appendChild(buttons);
@@ -135,6 +141,23 @@ export function createPaneHeader(paneEl, sess, paneId, zoomed) {
     });
     header.addEventListener('dragend', endPaneDrag);
     return header;
+}
+
+// --- Key Lock ---
+
+// Panes whose program receives every key, pmux shortcuts included.
+const lockedPanes = new Set();
+
+export const isPaneLocked = paneId => lockedPanes.has(paneId);
+
+export function togglePaneLock(paneId) {
+    const locked = !lockedPanes.delete(paneId);
+    if (locked) lockedPanes.add(paneId);
+    document.querySelector(`#pane-box-${paneId} .pane-lock`)?.classList.toggle('hidden', !locked);
+    const keys = keysFor('pane.lock');
+    showToast(locked
+        ? `All keys now go to this pane. ${keys ? `Press ${keys}` : 'Click its lock icon'} to turn this off.`
+        : 'pmux shortcuts work in this pane again.', 'info');
 }
 
 // --- Drag & Drop ---
@@ -208,11 +231,15 @@ export function openPaneMenu(paneId, position) {
     };
     const zoomed = zoomedPaneId(sess, tab);
     const items = [
-        { icon: zoomed ? 'minimize-2' : 'maximize-2', label: zoomed ? 'Unzoom' : 'Zoom', run: () => toggleZoom(paneId) },
-        { icon: 'columns-2', label: 'Split right', run: () => split('vertical') },
-        { icon: 'rows-2', label: 'Split down', run: () => split('horizontal') },
+        { icon: zoomed ? 'minimize-2' : 'maximize-2', label: zoomed ? 'Unzoom' : 'Zoom', hint: keysFor('pane.zoom'), run: () => toggleZoom(paneId) },
+        { icon: 'columns-2', label: 'Split right', hint: keysFor('pane.splitRight'), run: () => split('vertical') },
+        { icon: 'rows-2', label: 'Split down', hint: keysFor('pane.splitDown'), run: () => split('horizontal') },
         { icon: 'eye-off', label: 'Hide', run: () => hidePane(paneId) },
         { icon: 'server', label: 'SSH Manager', run: () => openSSHManager(sess.id, paneId) },
+        {
+            icon: isPaneLocked(paneId) ? 'check' : 'lock', label: 'Send all keys to this pane', hint: keysFor('pane.lock'),
+            run: () => togglePaneLock(paneId)
+        }
     ];
 
     const positions = positionLabels(tab);
@@ -241,11 +268,12 @@ export function openPaneMenu(paneId, position) {
         label: mode.label,
         run: () => {
             localStorage.setItem(NAV_KEY, mode.id);
+            setShortcutOverrides(navOverrides());
             showToast(`Pane focus keys: ${mode.label}`, 'info');
         }
     }));
 
-    items.push({ separator: true }, { icon: 'x', label: 'Close', danger: true, run: () => confirmClose(sess.id, paneId) });
+    items.push({ separator: true }, { icon: 'x', label: 'Close', hint: keysFor('pane.close'), danger: true, run: () => confirmClose(sess.id, paneId) });
     openMenu(items, position);
 }
 
@@ -256,7 +284,7 @@ function navMode() {
 }
 
 // neighborPaneId returns the nearest pane on screen in the arrow's direction.
-function neighborPaneId(fromId, key) {
+export function neighborPaneId(fromId, key) {
     const from = document.getElementById(`pane-box-${fromId}`)?.getBoundingClientRect();
     if (!from) return null;
     const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
@@ -280,29 +308,7 @@ function neighborPaneId(fromId, key) {
     return best?.id || null;
 }
 
-export function initPaneEvents() {
-    // Capture phase: these keys are taken from the terminal only when they
-    // actually do something; otherwise the program in it receives them.
-    window.addEventListener('keydown', (e) => {
-        if (!state.activeSession || !state.activePaneId || e.metaKey) return;
-        if (document.querySelector('.modal:not(.hidden)')) return;
-        if (e.target !== document.body && !e.target.closest?.('.pane-element')) return;
-
-        let handled = false;
-        if (e.key === 'Enter' && e.ctrlKey && e.shiftKey && !e.altKey) {
-            handled = toggleZoom(state.activePaneId);
-        } else if (e.key.startsWith('Arrow') && e.altKey && !e.shiftKey) {
-            const mode = navMode();
-            if (mode === 'off' || e.ctrlKey !== (mode === 'ctrl-alt')) return;
-            const next = neighborPaneId(state.activePaneId, e.key);
-            if (next) {
-                setActivePane(next);
-                handled = true;
-            }
-        }
-        if (handled) {
-            e.preventDefault();
-            e.stopPropagation();
-        }
-    }, true);
+export function focusNeighbor(key) {
+    const next = neighborPaneId(state.activePaneId, key);
+    if (next) setActivePane(next);
 }

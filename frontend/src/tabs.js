@@ -3,6 +3,7 @@ import { apiPost } from './api.js';
 import { showToast, showConfirm, focusActiveTerminal } from './ui.js';
 import { icon, iconButton, setLabel } from './icons.js';
 import { refreshSessions, attachToSession } from './workspace.js';
+import { withKeys } from './commands.js';
 import { PANE_DRAG_TYPE, endPaneDrag, zoomedPaneId } from './pane.js';
 
 // --- Session Tab Bar ---
@@ -76,7 +77,7 @@ export function renderTabBar() {
         if (tab === current) requestAnimationFrame(() => tabEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
     });
 
-    bar.appendChild(iconButton('plus', 'New Tab', 'tab-add', 16));
+    bar.appendChild(iconButton('plus', withKeys('New tab', 'tab.new'), 'tab-add', 16));
 }
 
 function marker(className, iconName, title) {
@@ -87,7 +88,7 @@ function marker(className, iconName, title) {
     return el;
 }
 
-function selectTab(tabId) {
+export function selectTab(tabId) {
     const sess = state.activeSession;
     if (!sess) return;
     if (getActiveTab(sess)?.id === tabId) {
@@ -98,7 +99,7 @@ function selectTab(tabId) {
     attachToSession(sess.id);
 }
 
-function cycleTab(step) {
+export function cycleTab(step) {
     const sess = state.activeSession;
     const index = sess.tabs.indexOf(getActiveTab(sess));
     selectTab(sess.tabs[(index + step + sess.tabs.length) % sess.tabs.length].id);
@@ -113,7 +114,7 @@ async function showTab(sessionId, tabId) {
     attachToSession(sess.id);
 }
 
-async function createTab() {
+export async function createTab() {
     const sess = state.activeSession;
     if (!sess) return;
     try {
@@ -130,7 +131,7 @@ async function createTab() {
     }
 }
 
-async function closeTab(tabId) {
+export async function closeTab(tabId) {
     const sess = state.activeSession;
     if (!sess) return;
     const index = sess.tabs.findIndex(t => t.id === tabId);
@@ -168,6 +169,11 @@ export function movePaneToTab(paneId, targetTabId) {
 
 export function movePaneBeside(paneId, targetPaneId, side) {
     return movePane(paneId, { targetPaneId, side });
+}
+
+export function renameActiveTab() {
+    const tabEl = document.querySelector('#tab-bar .tab.active');
+    if (tabEl) startRenaming(tabEl);
 }
 
 function startRenaming(tabEl) {
@@ -328,15 +334,4 @@ export function initTabEvents() {
         renderTabBar();
         focusActiveTerminal();
     });
-
-    // Ctrl+Tab / Ctrl+Shift+Tab: capture phase so the terminal never sees it.
-    // With a single tab the key is left to the program in the terminal.
-    window.addEventListener('keydown', (e) => {
-        if (e.key !== 'Tab' || !e.ctrlKey || e.altKey || e.metaKey) return;
-        if (!state.activeSession || state.activeSession.tabs.length < 2) return;
-        if (document.querySelector('.modal:not(.hidden)')) return;
-        e.preventDefault();
-        e.stopPropagation();
-        cycleTab(e.shiftKey ? -1 : 1);
-    }, true);
 }

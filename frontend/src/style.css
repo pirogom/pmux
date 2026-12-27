@@ -714,6 +714,97 @@ body.resizing-sidebar {
   font-size: 0.76rem;
 }
 
+.start-shortcuts {
+  display: grid;
+  gap: 8px;
+  width: min(420px, 100%);
+  padding: 16px 12px 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.start-shortcuts > div {
+  display: flex;
+  justify-content: space-between;
+}
+
+kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.72rem;
+}
+
+/* Command palette */
+.modal.palette {
+  align-items: flex-start;
+  padding-top: 12vh;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: var(--z-modal-top);
+}
+
+.palette .modal-content {
+  width: 560px;
+  max-height: 60vh;
+  background: var(--bg-menu);
+  overflow: hidden;
+}
+
+#palette-input {
+  flex-shrink: 0;
+  padding: 12px 16px;
+  border: none;
+  border-bottom: 1px solid var(--border-strong);
+  background: none;
+  color: var(--text-bright);
+  font-size: 0.95rem;
+  outline: none;
+}
+
+.palette-list {
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.palette-item[aria-selected="true"] {
+  background: var(--primary-soft);
+}
+
+.palette-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-bright);
+  font-size: 0.85rem;
+}
+
+.palette-detail,
+.palette-empty {
+  font-size: 0.75rem;
+}
+
+.palette-empty {
+  padding: 16px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
 /* Split Pane Grid Layout */
 .pane-container {
   display: flex;
@@ -850,6 +941,14 @@ body.ctrl-pressed .pane-buttons,
 .pane-btn.on {
   background: var(--primary);
   color: #ffffff;
+}
+
+.pane-lock {
+  color: var(--warning);
+}
+
+.pane-lock.hidden {
+  display: none;
 }
 
 .pane-btn-close:hover {

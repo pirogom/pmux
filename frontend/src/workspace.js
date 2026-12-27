@@ -5,18 +5,19 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { state, getActiveTab, findTabByPane, layoutLeafIds, saveActiveTabs } from './state.js';
 import { renderTabBar, initTabEvents } from './tabs.js';
 import {
-    createPaneHeader, addPaneDropTarget, initPaneEvents,
+    createPaneHeader, addPaneDropTarget, isPaneLocked,
     zoomedPaneId, updatePaneTitle
 } from './pane.js';
 import { dom, addClick } from './dom.js';
 import { apiGet, apiPost, serverWsUrl } from './api.js';
-import { showToast, showConfirm, fallbackCopyTextToClipboard, makeActivatable } from './ui.js';
+import { showToast, showConfirm, makeActivatable } from './ui.js';
+import { copySelection } from './clipboard.js';
 import { openMenu, closeMenu } from './menu.js';
 import { showStartScreen, noteRecentProfile } from './start.js';
 import { icon, iconButton } from './icons.js';
 import { reflowAllPanes, applyViewportClip, sendViewportResize, measureViewport } from './viewport.js';
 import { closeTodoModal } from './todo.js';
-import { forceGitStatusRefresh, openWorkFolder } from './git.js';
+import { forceGitStatusRefresh } from './git.js';
 
 // --- Session Management ---
 
@@ -119,7 +120,7 @@ export function renderSessionList() {
     });
 }
 
-async function closeSession(sessionId, sessionName) {
+export async function closeSession(sessionId, sessionName) {
     const confirmed = await showConfirm('Close Session', `Close "${sessionName}" and all of its terminals?`, { danger: true, confirmLabel: 'Close' });
     if (!confirmed) return;
 
@@ -709,7 +710,7 @@ function restorePane(paneId) {
     rerenderActiveLayout();
 }
 
-function restoreAllPanes() {
+export function restoreAllPanes() {
     const sess = state.activeSession;
     if (!sess) return;
     getActiveHiddenPaneIds().forEach(paneId => removeHiddenPane(sess.id, paneId));
@@ -762,7 +763,7 @@ function createAllPanesHiddenPlaceholder(sess) {
 // While the shown tab has hidden panes, the toolbar has a button with their
 // number that opens a menu to show them again.
 
-function getActiveHiddenPaneIds() {
+export function getActiveHiddenPaneIds() {
     const sess = state.activeSession;
     if (!sess || !sess.panes) return [];
     const tabPaneIds = new Set(layoutLeafIds(getActiveTab(sess)?.layout));
@@ -1201,25 +1202,15 @@ function initXtermPane(containerEl, paneData) {
     });
 
     term.attachCustomKeyEventHandler((event) => {
-        if (event.type === 'keydown') {
+        // A locked pane gets its keys unchanged.
+        if (event.type === 'keydown' && !isPaneLocked(paneData.id)) {
             const isCtrlC = (event.ctrlKey || event.metaKey) && event.code === 'KeyC';
             const isCtrlV = (event.ctrlKey || event.metaKey) && event.code === 'KeyV';
 
             if (isCtrlC) {
                 if (term.hasSelection()) {
-                    const selection = term.getSelection();
-                    if (selection && selection.length > 0) {
-                        if (navigator.clipboard && navigator.clipboard.writeText) {
-                            navigator.clipboard.writeText(selection).then(() => {
-                                showToast('Copied to clipboard', 'info');
-                            }).catch(() => {
-                                fallbackCopyTextToClipboard(selection);
-                            });
-                        } else {
-                            fallbackCopyTextToClipboard(selection);
-                        }
-                        return false;
-                    }
+                    copySelection(paneData.id);
+                    return false;
                 }
                 return true;
             }
@@ -1382,6 +1373,19 @@ export async function splitCurrentPane(direction) {
     }
 }
 
+// redrawPanes sends every terminal on screen its full state again.
+export function redrawPanes() {
+    if (!state.activeSession) return;
+    reflowAllPanes(true, true);
+    showToast('Terminals redrawn', 'info');
+}
+
+export function toggleSidebar() {
+    const sidebarEl = document.getElementById('sidebar');
+    const collapsed = sidebarEl.classList.toggle('collapsed');
+    localStorage.setItem('pmux_sidebar_collapsed', String(collapsed));
+}
+
 export function initWorkspaceEvents() {
     // Ctrl key tracking for terminal pane close button visibility/activation
     const updateCtrlState = (isCtrl) => {
@@ -1425,55 +1429,14 @@ export function initWorkspaceEvents() {
     // Panels beside the terminals change their size without a window resize.
     new ResizeObserver(() => reflowAllPanes()).observe(dom.terminalWorkspaceEl);
 
-    const sidebarEl = document.getElementById('sidebar');
-    const btnToggleTop = document.getElementById('btn-toggle-sidebar-top');
-    if (btnToggleTop && sidebarEl) {
-        btnToggleTop.addEventListener('click', () => {
-            sidebarEl.classList.toggle('collapsed');
-            const isCollapsed = sidebarEl.classList.contains('collapsed');
-            if (!isCollapsed) {
-                const savedWidth = localStorage.getItem('pmux_sidebar_width');
-                if (savedWidth) {
-                    const parsed = parseInt(savedWidth, 10);
-                    if (!isNaN(parsed) && parsed >= 160 && parsed <= 600) {
-                        sidebarEl.style.width = `${parsed}px`;
-                    }
-                }
-            }
-        });
-    }
+    if (localStorage.getItem('pmux_sidebar_collapsed') === 'true') toggleSidebar();
 
     initSidebarResizer();
     initCollapsibleSidebarSections();
     initTabEvents();
-    initPaneEvents();
-
-    addClick('btn-split-v', () => {
-        if (state.activeSession && state.activePaneId) {
-            splitCurrentPane('vertical');
-        } else {
-            showToast('No active pane to split', 'error');
-        }
-    });
-
-    addClick('btn-split-h', () => {
-        if (state.activeSession && state.activePaneId) {
-            splitCurrentPane('horizontal');
-        } else {
-            showToast('No active pane to split', 'error');
-        }
-    });
 
     addClick('btn-toggle-hidden-panes', openHiddenPanesMenu);
 
-    addClick('btn-rename-session', () => startEditingSessionTitle());
-    addClick('btn-open-work-folder', () => openWorkFolder());
-    addClick('btn-refresh-session-panes', () => {
-        if (!state.activeSession) return;
-        reflowAllPanes(true, true);
-        setTimeout(() => reflowAllPanes(true, true), 60);
-        showToast('Session panes refreshed', 'info');
-    });
 
     if (dom.activeSessionTitleEl) {
         dom.activeSessionTitleEl.addEventListener('click', () => startEditingSessionTitle());

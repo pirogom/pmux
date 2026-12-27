@@ -54,24 +54,26 @@
             <!-- Top Controls Toolbar -->
             <header class="top-bar">
                 <div class="top-bar-left">
-                    <button id="btn-toggle-sidebar-top" class="icon-btn toolbar-toggle-btn" title="Toggle Sidebar" data-icon="panel-left"></button>
+                    <button id="btn-toggle-sidebar-top" class="icon-btn" data-command="view.sidebar" data-icon="panel-left"></button>
                     <div class="session-info">
                         <div id="active-session-title" class="session-title" contenteditable="false" spellcheck="false" title="Click to edit session name">No Active Session</div>
-                        <button id="btn-rename-session" class="icon-btn-small hidden" title="Rename Active Session" data-icon="pencil" data-icon-size="14"></button>
-                        <button id="btn-open-work-folder" class="icon-btn-small hidden" title="Open Work Folder" data-icon="folder-open" data-icon-size="14"></button>
-                        <button id="btn-refresh-session-panes" class="icon-btn-small hidden" title="Refresh Session Panes" data-icon="refresh-cw" data-icon-size="14"></button>
+                        <button id="btn-rename-session" class="icon-btn-small hidden" data-command="session.rename" data-icon="pencil" data-icon-size="14"></button>
+                        <button id="btn-open-work-folder" class="icon-btn-small hidden" data-command="session.openFolder" data-icon="folder-open" data-icon-size="14"></button>
+                        <button id="btn-refresh-session-panes" class="icon-btn-small hidden" data-command="terminal.redraw" data-icon="refresh-cw" data-icon-size="14"></button>
                     </div>
                 </div>
                 <div class="toolbar-actions">
-                    <button id="btn-split-v" class="icon-btn" title="Split Right" data-icon="columns-2"></button>
-                    <button id="btn-split-h" class="icon-btn" title="Split Down" data-icon="rows-2"></button>
+                    <button class="icon-btn" data-command="palette.show" data-icon="square-chevron-right"></button>
+                    <span class="toolbar-separator"></span>
+                    <button id="btn-split-v" class="icon-btn" data-command="pane.splitRight" data-icon="columns-2"></button>
+                    <button id="btn-split-h" class="icon-btn" data-command="pane.splitDown" data-icon="rows-2"></button>
                     <button id="btn-toggle-hidden-panes" class="icon-btn hidden" title="Hidden Panes" aria-label="Hidden Panes" aria-haspopup="menu" data-icon="eye-off">
                         <span id="hidden-btn-badge" class="git-btn-badge hidden">0</span>
                     </button>
                     <span class="toolbar-separator"></span>
-                    <button id="btn-toggle-todo" class="icon-btn" title="Todo List" aria-pressed="false" data-panel="todo-modal" data-icon="list-todo"></button>
-                    <button id="btn-toggle-note" class="icon-btn" title="Notes" aria-pressed="false" data-panel="note-modal" data-icon="notebook-pen"></button>
-                    <button id="btn-toggle-git" class="icon-btn" title="Git Panel" aria-label="Git Panel" aria-pressed="false" data-panel="git-panel" data-icon="git-branch">
+                    <button id="btn-toggle-todo" class="icon-btn" data-command="view.todo" aria-pressed="false" data-panel="todo-modal" data-icon="list-todo"></button>
+                    <button id="btn-toggle-note" class="icon-btn" data-command="view.notes" aria-pressed="false" data-panel="note-modal" data-icon="notebook-pen"></button>
+                    <button id="btn-toggle-git" class="icon-btn" data-command="view.git" aria-pressed="false" data-panel="git-panel" data-icon="git-branch">
                         <span id="git-btn-badge" class="git-btn-badge hidden">0</span>
                     </button>
                 </div>
@@ -85,6 +87,7 @@
                 <div id="empty-state" class="empty-state hidden">
                     <h2>Start a session</h2>
                     <div id="start-profiles" class="start-list"></div>
+                    <div id="start-shortcuts" class="start-shortcuts"></div>
                 </div>
             </div>
         </main>
@@ -155,6 +158,15 @@
                 </select>
             </div>
         </aside>
+    </div>
+
+    <!-- Command Palette -->
+    <div id="palette" class="modal palette hidden" role="dialog" aria-modal="true" aria-label="Command palette">
+        <div class="modal-content">
+            <input id="palette-input" placeholder="Type a command, session, tab or profile" spellcheck="false" autocomplete="off"
+                role="combobox" aria-expanded="true" aria-controls="palette-list" />
+            <div id="palette-list" class="palette-list" role="listbox"></div>
+        </div>
     </div>
 
     <!-- Todo List Modal -->

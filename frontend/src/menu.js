@@ -8,6 +8,8 @@ import { focusActiveTerminal } from './ui.js';
 
 let current = null; // { el, anchor, cleanup }
 
+export const isMenuOpen = () => !!current;
+
 export function closeMenu(restoreFocus = false) {
     if (!current) return;
     const { el, anchor, cleanup } = current;

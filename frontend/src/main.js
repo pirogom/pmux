@@ -8,12 +8,18 @@ import { initSshEvents } from './ssh.js';
 import { initTodoEvents } from './todo.js';
 import { initNoteEvents } from './note.js';
 import { startGitPollTimer, initGitEvents } from './git.js';
+import { initCommands } from './commands.js';
+import { initKeybindings } from './keybindings.js';
+import { initPalette } from './palette.js';
 
 // Initialization
 let isAppInitialized = false;
 
 window.addEventListener('DOMContentLoaded', async () => {
     hydrateIcons();
+    initCommands();
+    initKeybindings();
+    initPalette();
     initUiEvents();
     initWorkspaceEvents();
     initProfileEvents();

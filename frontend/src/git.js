@@ -1605,7 +1605,6 @@ export function toggleGitPanel() {
 }
 
 export function initGitEvents() {
-    addClick('btn-toggle-git', toggleGitPanel);
     addClick('btn-close-git', toggleGitPanel);
 
     addClick('btn-git-refresh', () => {

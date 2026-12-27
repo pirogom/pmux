@@ -3,11 +3,13 @@ import { dom } from './dom.js';
 import { icon } from './icons.js';
 import { createSessionFromProfile } from './workspace.js';
 import { openProfileModal } from './profiles.js';
+import { commandById, keysFor } from './commands.js';
 
 // --- Start Screen (shown while there is no session) ---
 
 const RECENT_KEY = 'pmux_recent_profiles';
 const MAX_PROFILES = 6;
+const SHOWN_COMMANDS = ['palette.show', 'tab.new', 'pane.splitRight', 'pane.splitDown', 'pane.lock'];
 
 function recentIds() {
     try {
@@ -57,6 +59,15 @@ export function renderStartScreen() {
             startButton('square-terminal', prof.name, prof.workDir || prof.command, () => createSessionFromProfile(prof))),
         startButton('plus', 'New profile', 'Choose a shell and a working directory', () => openProfileModal())
     );
+    document.getElementById('start-shortcuts').replaceChildren(...SHOWN_COMMANDS.filter(keysFor).map(id => {
+        const row = document.createElement('div');
+        const title = document.createElement('span');
+        title.textContent = commandById(id).title;
+        const keys = document.createElement('kbd');
+        keys.textContent = keysFor(id);
+        row.append(title, keys);
+        return row;
+    }));
 }
 
 export function showStartScreen() {

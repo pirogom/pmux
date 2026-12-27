@@ -80,12 +80,14 @@ func (p *Parser) Resync() []byte {
 
 // ResizeSequence returns what a resized xterm.js terminal must receive for its
 // cursor to match the screen after Screen.Resize reported a moved cursor.
+// Inside an unfinished sequence it cancels that one and starts it again.
 func (p *Parser) ResizeSequence() []byte {
-	if p.state != stGround || p.utf8N > 0 {
-		return nil // would end up inside the unfinished sequence
-	}
 	x, y := p.s.Cursor()
-	return []byte(fmt.Sprintf("\x1b[%d;%dH", y+1, x+1))
+	move := fmt.Sprintf("\x1b[%d;%dH", y+1, x+1)
+	if p.state != stGround {
+		return append([]byte("\x18"+move), p.raw...) // CAN
+	}
+	return append([]byte(move), p.utf8Buf[:p.utf8N]...)
 }
 
 // ClearHistory drops the scrollback and returns what makes xterm.js do the same.

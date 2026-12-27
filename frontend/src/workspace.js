@@ -859,9 +859,9 @@ function initSidebarResizer() {
     const MIN_WIDTH = 160;
     const MAX_WIDTH = 600;
 
-    // Load saved width
+    // Load saved width. It takes effect on expanding when collapsed.
     const savedWidth = localStorage.getItem('pmux_sidebar_width');
-    if (savedWidth && !sidebar.classList.contains('collapsed')) {
+    if (savedWidth) {
         const parsed = parseInt(savedWidth, 10);
         if (!isNaN(parsed) && parsed >= MIN_WIDTH && parsed <= MAX_WIDTH) {
             sidebar.style.width = `${parsed}px`;
@@ -1097,6 +1097,8 @@ function initXtermPane(containerEl, paneData) {
                     const msg = JSON.parse(event.data);
                     if (msg && msg.type === 'history-end') {
                         isReplayingHistory = false;
+                        // An older daemon restores the screen only roughly.
+                        if (!msg.exact) requestRedraw();
                         return;
                     }
                     if (msg && msg.type === 'pane-size') {

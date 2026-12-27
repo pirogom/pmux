@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { apiPost } from './api.js';
+import { apiGet, apiPost } from './api.js';
 import { iconButton } from './icons.js';
 import { openModal, closeModal, showToast, showConfirm } from './ui.js';
 import { commands, commandById, commandForKeys, keysFor, setShortcutOverrides } from './commands.js';
@@ -22,6 +22,7 @@ const FONT_FALLBACK = '"Cascadia Code", "Fira Code", Consolas, monospace';
 const modalEl = document.getElementById('settings-modal');
 
 let saved = {};
+let loaded = false; // whether saved holds what the daemon has stored
 let saveTimer = null;
 let saving = 0;
 
@@ -70,11 +71,27 @@ function apply(next) {
 // newer change made here is still on its way there.
 export function applySavedSettings(ui) {
     if (saveTimer || saving) return;
+    loaded = true;
     apply(ui || {});
     migrateFocusKeys();
 }
 
+// loadMissing gets the settings after they could not be read at startup. Saving
+// replaces all of them, so a change made before that would erase the others.
+async function loadMissing() {
+    try {
+        applySavedSettings((await apiGet('/api/config')).ui);
+        showToast('Settings were not loaded yet. Please repeat the change.', 'warning');
+    } catch (e) {
+        showToast('Settings cannot be changed, loading them failed: ' + (e.message || e), 'error');
+    }
+}
+
 function save(changes) {
+    if (!loaded) {
+        loadMissing();
+        return;
+    }
     const next = { ...saved, ...changes };
     Object.keys(DEFAULTS).forEach(key => {
         if (JSON.stringify(next[key]) === JSON.stringify(DEFAULTS[key])) delete next[key];

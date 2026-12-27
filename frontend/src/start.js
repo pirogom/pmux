@@ -71,7 +71,7 @@ export function renderStartScreen() {
 }
 
 export function showStartScreen() {
-    renderStartScreen();
     dom.emptyStateEl.classList.remove('hidden');
     dom.terminalWorkspaceEl.replaceChildren(dom.emptyStateEl);
+    renderStartScreen(); // finds its lists only while they are in the document
 }

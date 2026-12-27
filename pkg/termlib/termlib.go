@@ -118,6 +118,10 @@ type Screen struct {
 	link    uint16   // applied to written cells; SGR does not affect it
 	links   []string // "params;uri"
 	linkIDs map[string]uint16
+	// Entries of links that no cell uses, and how many new links to ignore
+	// before searching for such entries again.
+	freeLinks []uint16
+	linkSkip  int
 }
 
 // NewScreen creates a screen model of the given size with an empty grid.
@@ -475,17 +479,52 @@ func (s *Screen) setLink(link string) {
 	}
 	id, ok := s.linkIDs[link]
 	if !ok {
-		if len(s.links) >= maxLinks {
-			return
-		}
 		if s.linkIDs == nil {
 			s.linkIDs = make(map[string]uint16)
 		}
-		s.links = append(s.links, link)
-		id = uint16(len(s.links))
+		if len(s.links) >= maxLinks && len(s.freeLinks) == 0 {
+			s.pruneLinks()
+		}
+		if n := len(s.freeLinks); n > 0 {
+			id = s.freeLinks[n-1]
+			s.freeLinks = s.freeLinks[:n-1]
+			s.links[id-1] = link
+		} else if len(s.links) < maxLinks {
+			s.links = append(s.links, link)
+			id = uint16(len(s.links))
+		} else {
+			return
+		}
 		s.linkIDs[link] = id
 	}
 	s.link = id
+}
+
+// pruneLinks frees the entries of links whose cells are gone. It reads every
+// cell, so after finding little it is not repeated for a while.
+func (s *Screen) pruneLinks() {
+	if s.linkSkip > 0 {
+		s.linkSkip--
+		return
+	}
+	used := make([]bool, len(s.links)+1)
+	for _, b := range []*buffer{s.main, s.alt} {
+		for _, l := range b.lines {
+			for i := range l.Cells {
+				used[l.Cells[i].Link] = true
+			}
+		}
+	}
+	for i, link := range s.links {
+		if id := uint16(i + 1); !used[id] {
+			delete(s.linkIDs, link)
+			s.links[i] = ""
+			s.freeLinks = append(s.freeLinks, id)
+		}
+	}
+	if len(s.freeLinks) < maxLinks/8 {
+		s.linkSkip = maxLinks / 8
+	}
 }
 
 // combine appends a zero-width character to the one before the cursor.

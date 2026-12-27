@@ -102,6 +102,12 @@ export function closeModal(el) {
 function onModalKey(e) {
     const top = openModals[openModals.length - 1];
     if (!top || e.defaultPrevented || e.isComposing) return;
+    // Enter still held down from the menu or palette that opened the dialog
+    // must not answer it.
+    if (e.repeat && e.key === 'Enter' && e.target.matches('button, input')) {
+        e.preventDefault();
+        return;
+    }
     if (e.key === 'Escape') {
         e.preventDefault();
         top.close();

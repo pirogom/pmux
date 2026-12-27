@@ -1035,8 +1035,9 @@ func (s *Server) handleWSPane(w http.ResponseWriter, r *http.Request) {
 		_ = safeWriteWSBinary(conn, resync)
 	}
 	// Explicit end-of-history marker: the client can stop suppressing xterm
-	// auto-replies immediately instead of guessing with a timeout.
-	if endMsg, err := json.Marshal(map[string]interface{}{"type": "history-end"}); err == nil {
+	// auto-replies immediately instead of guessing with a timeout. "exact" tells
+	// it that no redraw is needed, unlike with older daemons.
+	if endMsg, err := json.Marshal(map[string]interface{}{"type": "history-end", "exact": true}); err == nil {
 		_ = safeWriteWS(conn, endMsg)
 	}
 

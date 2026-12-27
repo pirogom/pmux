@@ -72,6 +72,20 @@ func TestResyncMatchesXterm(t *testing.T) {
 		c.fill(1)
 		cases = append(cases, &c)
 	}
+	// A resize that moves the cursor in the middle of a sequence.
+	for i, cut := range [][2]string{
+		{"\x1b", "[31mX"}, {"\x1b[3", "1mX"}, {"\x1b[2", "DX"}, {"\x1b]0;ti", "tle\x07X"}, {"\x1b]8;;http://", "x/\x1b\\X"},
+		{"\x1bP1$", "qm\x1b\\X"}, {"\x1b_ab", "c\x1b\\X"}, {"\xed\x95", "\x9cX"}, {"\xf0\x9f", "\x91\x8dX"},
+	} {
+		c := &xtermCase{name: fmt.Sprintf("resize inside sequence %d", i), Size: [2]int{40, 6}, Steps: []xtermStep{
+			write("top\r\n" + strings.Repeat("p", 35) + cut[0]), resize(16, 6), write(cut[1]), write("yz"),
+		}}
+		c.fill(1)
+		if len(c.Steps[1].Cursor) == 0 {
+			t.Errorf("%s: the cursor did not move", c.name)
+		}
+		cases = append(cases, c)
+	}
 	seeds := int64(600)
 	if n, err := strconv.ParseInt(os.Getenv("PMUX_RANDOM_CASES"), 10, 64); err == nil {
 		seeds = n

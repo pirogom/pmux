@@ -526,3 +526,21 @@ func TestClearHistory(t *testing.T) {
 		t.Fatalf("cursor moved to (%d,%d)", cx, cy)
 	}
 }
+
+func TestLinksOutliveTheTable(t *testing.T) {
+	s := NewScreen(20, 3)
+	s.SetHistory(10)
+	p := NewParser(s)
+	for i := 0; i < 3*maxLinks; i++ {
+		_, _ = p.Write([]byte(fmt.Sprintf("\x1b]8;;http://x/%d\x07a\x1b]8;;\x07\r\n", i)))
+	}
+	out := string(p.Resync())
+	for i := 3*maxLinks - 12; i < 3*maxLinks; i++ {
+		if !strings.Contains(out, fmt.Sprintf("http://x/%d\x07", i)) && !strings.Contains(out, fmt.Sprintf("http://x/%d\x1b", i)) {
+			t.Fatalf("link %d is lost", i)
+		}
+	}
+	if len(s.links) > maxLinks || len(s.linkIDs) > maxLinks {
+		t.Fatalf("%d links, %d ids", len(s.links), len(s.linkIDs))
+	}
+}

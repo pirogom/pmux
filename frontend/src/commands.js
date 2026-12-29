@@ -9,7 +9,7 @@ import { toggleZoom, neighborPaneId, focusNeighbor, confirmClose, togglePaneLock
 import { createTab, closeTab, cycleTab, selectTab, renameActiveTab } from './tabs.js';
 import { copySelection, pasteClipboard, hasSelection } from './clipboard.js';
 import { openSearch } from './search.js';
-import { toggleGitPanel, openWorkFolder } from './git.js';
+import { toggleGitPanel, toggleGitAutoHide, openWorkFolder } from './git.js';
 import { openTodoModal } from './todo.js';
 import { openNoteModal } from './note.js';
 import { openSSHManager } from './ssh.js';
@@ -83,6 +83,7 @@ export const commands = [
     { id: 'view.sidebar', title: 'Toggle sidebar', icon: 'panel-left', run: toggleSidebar },
     { id: 'view.sidebarAutoHide', title: 'Auto-hide sidebar (on/off)', icon: 'pin', run: toggleSidebarAutoHide },
     { id: 'view.git', title: 'Toggle Git panel', icon: 'git-branch', run: toggleGitPanel },
+    { id: 'view.gitAutoHide', title: 'Auto-hide Git panel (on/off)', icon: 'pin', run: toggleGitAutoHide },
     { id: 'view.todo', title: 'Todo list', icon: 'list-todo', isEnabled: () => !!pane(), run: openTodoModal },
     { id: 'view.notes', title: 'Notes', icon: 'notebook-pen', isEnabled: () => !!pane(), run: openNoteModal },
     { id: 'view.ssh', title: 'SSH manager', icon: 'server', isEnabled: () => !!pane(), run: () => openSSHManager(state.activeSession.id, state.activePaneId) },

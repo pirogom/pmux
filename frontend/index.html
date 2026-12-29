@@ -82,7 +82,9 @@
             </header>
 
             <!-- Session Tabs -->
-            <div id="tab-bar" class="tab-bar hidden"></div>
+            <div class="tab-bar-container">
+                <div id="tab-bar" class="tab-bar hidden"></div>
+            </div>
 
             <!-- Terminal Workspace Area (Grid & Split Panes) -->
             <div id="terminal-container" class="terminal-workspace">
@@ -109,6 +111,7 @@
                 </div>
                 <div class="panel-header-actions">
                     <button id="btn-git-refresh" class="icon-btn" title="Refresh Git Status" data-icon="refresh-cw"></button>
+                    <button id="btn-git-autohide" class="icon-btn" data-command="view.gitAutoHide" aria-pressed="false" data-icon="pin"></button>
                     <button id="btn-close-git" class="icon-btn" title="Close Panel" data-icon="x"></button>
                 </div>
             </div>

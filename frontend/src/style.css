@@ -104,6 +104,7 @@ button, input, select, textarea {
   display: flex;
   width: 100vw;
   height: 100vh;
+  overflow: hidden;
 }
 
 /* Icons (src/icons.js) */
@@ -550,13 +551,25 @@ body.resizing-sidebar {
 }
 
 /* Session tab bar */
+.tab-bar-container {
+  display: flex;
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 50px;
+  background-color: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border);
+}
+
+.tab-bar-container:has(> .tab-bar.hidden) {
+  display: none;
+}
+
 .tab-bar {
   display: flex;
   align-items: stretch;
-  flex-shrink: 0;
-  height: 32px;
-  background-color: var(--bg-sidebar);
-  border-bottom: 1px solid var(--border);
+  flex: 1;
+  min-width: 0;
+  height: 100%;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -580,6 +593,10 @@ body.resizing-sidebar {
   color: var(--text-muted);
   font-size: 0.85rem;
   cursor: pointer;
+}
+
+.tab:first-child {
+  border-left: 1px solid var(--border);
 }
 
 .tab:hover {
@@ -648,6 +665,15 @@ body.resizing-sidebar {
   width: 26px;
   height: 24px;
   margin: 0 4px;
+}
+
+/* Centered, but scrollable from the start when tabs overflow */
+.tab-bar > :first-child {
+  margin-left: auto;
+}
+
+.tab-bar > :last-child {
+  margin-right: auto;
 }
 
 .tab-close:hover,
@@ -1331,6 +1357,33 @@ body.pane-drag-active .pane-element {
 
 .git-panel.hidden {
   display: none;
+}
+
+.git-panel.resizing {
+  transition: none !important;
+  user-select: none;
+}
+
+/* Lies over the terminals while hidden or shown, so they keep their size. */
+#app.git-autohide {
+  position: relative;
+}
+
+#app.git-autohide .git-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  z-index: calc(var(--z-panel) + 1);
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 0.2s ease, visibility 0.2s;
+}
+
+#app.git-autohide .git-panel.peek {
+  transform: none;
+  visibility: visible;
+  box-shadow: var(--shadow-menu);
 }
 
 /* Loading overlay shown while the panel switches to another session/pane */

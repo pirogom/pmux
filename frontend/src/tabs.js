@@ -225,11 +225,17 @@ function clearDropMarks(bar) {
 }
 
 // dropPosition returns the tab under the pointer and whether the drop lands
-// after it. Dropping on the empty part of the bar means "after the last tab".
+// after it. Dropping on the empty space to the left of the first tab lands
+// before it; dropping on the empty space to the right lands after the last tab.
 function dropPosition(bar, e) {
     const over = e.target.closest('.tab');
     if (!over) {
         const tabs = bar.querySelectorAll('.tab');
+        if (tabs.length === 0) return { tabEl: null, after: false };
+        const first = tabs[0];
+        if (e.clientX < first.getBoundingClientRect().left) {
+            return { tabEl: first, after: false };
+        }
         return { tabEl: tabs[tabs.length - 1], after: true };
     }
     const rect = over.getBoundingClientRect();

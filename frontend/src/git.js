@@ -3,6 +3,13 @@ import { dom, addClick } from './dom.js';
 import { apiGet, apiPost, isWails } from './api.js';
 import { showToast, openModal, closeModal, markOpen } from './ui.js';
 import { icon, iconButton, setIcon } from './icons.js';
+import {
+    initGitSidebar,
+    toggleGitSidebar,
+    toggleGitSidebarAutoHide,
+    closeGitSidebar,
+    isGitSidebarVisible,
+} from './sidebar.js';
 
 let gitPollTimer = null;
 
@@ -70,10 +77,23 @@ function initGitPanelResizer() {
 
     let isResizing = false;
 
+    const stopResize = () => {
+        if (!isResizing) return;
+        isResizing = false;
+        localStorage.setItem('pmux_git_panel_width', dom.gitPanelEl.offsetWidth);
+        dom.gitPanelEl.classList.remove('resizing');
+        resizer.classList.remove('dragging');
+        document.body.classList.remove('resizing-git-panel');
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+    };
+
     resizer.addEventListener('mousedown', (e) => {
         e.preventDefault();
         isResizing = true;
+        dom.gitPanelEl.classList.add('resizing');
         resizer.classList.add('dragging');
+        document.body.classList.add('resizing-git-panel');
         document.body.style.cursor = 'ew-resize';
         document.body.style.userSelect = 'none';
     });
@@ -86,15 +106,8 @@ function initGitPanelResizer() {
         }
     });
 
-    document.addEventListener('mouseup', () => {
-        if (isResizing) {
-            isResizing = false;
-            localStorage.setItem('pmux_git_panel_width', dom.gitPanelEl.offsetWidth);
-            resizer.classList.remove('dragging');
-            document.body.style.cursor = '';
-            document.body.style.userSelect = '';
-        }
-    });
+    document.addEventListener('mouseup', stopResize);
+    window.addEventListener('blur', stopResize);
 }
 
 // Vertical resizer between Changes (top) and History (bottom) sections
@@ -137,6 +150,7 @@ function initGitSectionResizer() {
         if (!isResizing) return;
         isResizing = false;
         resizer.classList.remove('dragging');
+        document.body.classList.remove('resizing-git-panel');
         document.body.style.cursor = '';
         document.body.style.userSelect = '';
         saveRatio(currentRatio);
@@ -147,6 +161,7 @@ function initGitSectionResizer() {
         e.preventDefault();
         isResizing = true;
         resizer.classList.add('dragging');
+        document.body.classList.add('resizing-git-panel');
         document.body.style.cursor = 'ns-resize';
         document.body.style.userSelect = 'none';
     });
@@ -268,7 +283,7 @@ export function forceGitStatusRefresh() {
     lastBranchListKey = '';
     gitStatusForce = true;
     const workDir = getActiveWorkDir();
-    const panelVisible = dom.gitPanelEl && !dom.gitPanelEl.classList.contains('hidden');
+    const panelVisible = isGitSidebarVisible();
     if (workDir && workDir !== gitRenderedWorkDir) {
         resetGitView();
         if (panelVisible) setGitPanelLoading(true);
@@ -295,7 +310,7 @@ export async function updateGitStatus() {
     if (!workDir) {
         updateGitButtonBadge(0);
         setGitPanelLoading(false);
-        if (!dom.gitPanelEl.classList.contains('hidden')) {
+        if (isGitSidebarVisible()) {
             renderGitEmpty('No active pane.');
         }
         return;
@@ -340,7 +355,7 @@ export async function updateGitStatus() {
     if (!res || !res.isGitRepo) {
         updateGitButtonBadge(0);
         if (gitRenderedWorkDir !== workDir) resetGitView();
-        if (!dom.gitPanelEl.classList.contains('hidden')) {
+        if (isGitSidebarVisible()) {
             renderGitEmpty('No git repository detected in active pane.');
         }
         return;
@@ -350,8 +365,7 @@ export async function updateGitStatus() {
     const changeCount = changes.length;
     updateGitButtonBadge(changeCount);
 
-    if (dom.gitPanelEl.classList.contains('hidden')) {
-        gitRenderedWorkDir = workDir;
+    if (!isGitSidebarVisible()) {
         return;
     }
 
@@ -1598,14 +1612,21 @@ function showOpOutput(res) {
 }
 
 export function toggleGitPanel() {
-    const open = dom.gitPanelEl.classList.toggle('hidden') === false;
-    markOpen(dom.gitPanelEl, open);
-    if (open) forceGitStatusRefresh();
-    else setGitPanelLoading(false);
+    toggleGitSidebar();
+}
+
+export function toggleGitAutoHide() {
+    toggleGitSidebarAutoHide();
 }
 
 export function initGitEvents() {
-    addClick('btn-close-git', toggleGitPanel);
+    initGitSidebar({
+        onShow: () => forceGitStatusRefresh(),
+        onHide: () => setGitPanelLoading(false),
+        onVisibilityChange: (visible) => markOpen(dom.gitPanelEl, visible),
+    });
+
+    addClick('btn-close-git', closeGitSidebar);
 
     addClick('btn-git-refresh', () => {
         gitLogForceReload = true;

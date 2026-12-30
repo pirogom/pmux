@@ -130,12 +130,12 @@ function createAutoHideSidebar({
         onVisibilityChange?.(nowVisible);
     }
 
-    // toggle collapses or expands the docked sidebar. One that hides itself
-    // is docked again.
+    // toggle collapses or expands the docked sidebar. When auto-hide is enabled,
+    // it pops the sidebar in or out without changing the auto-hide state.
     function toggle() {
         if (isAutoHide()) {
-            setAutoHide(false);
-            setCollapsed(false);
+            if (isShown()) hide();
+            else show();
         } else {
             setCollapsed(!isCollapsed());
         }
@@ -195,7 +195,7 @@ function createAutoHideSidebar({
             if (isShown()) scheduleHide();
         });
         window.addEventListener('keydown', (e) => {
-            if (isShown() && !panelEl.matches(':hover') && e.target.closest?.('.pane-element')) hide();
+            if (!e.defaultPrevented && isShown() && !panelEl.matches(':hover') && e.target.closest?.('.pane-element')) hide();
         }, true);
     }
 

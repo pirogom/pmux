@@ -992,10 +992,8 @@ function initXtermPane(containerEl, paneData) {
     let retryCount = 0;
     let hasEverConnected = false;
     let isReconnecting = false;
-    // Number of term.write() calls still being rendered. A counter (rather
-    // than a boolean) keeps auto-reply suppression active while writes overlap.
-    let pendingWrites = 0;
     let isReplayingHistory = true;
+    let replayGen = 0;
 
     // Detect terminal internal auto-responses (e.g. OSC 10/11/4 color queries, DSR cursor reports, DECRQM mode reports)
     const isTerminalQueryResponse = (str) => {
@@ -1022,6 +1020,7 @@ function initXtermPane(containerEl, paneData) {
     const connectPaneWS = () => {
         const wsUrl = serverWsUrl(`/ws/pane/${paneData.id}`);
         const ws = new WebSocket(wsUrl);
+        const gen = ++replayGen;
 
         if (state.activePanesMap.has(paneData.id)) {
             state.activePanesMap.get(paneData.id).ws = ws;
@@ -1053,7 +1052,7 @@ function initXtermPane(containerEl, paneData) {
             // it. Request the convergence redraw there too, otherwise an old
             // daemon would never recover from a divergent replay.
             setTimeout(() => {
-                if (isReplayingHistory) {
+                if (replayGen === gen && isReplayingHistory) {
                     isReplayingHistory = false;
                     requestRedraw();
                 }
@@ -1080,14 +1079,9 @@ function initXtermPane(containerEl, paneData) {
         ws.binaryType = 'arraybuffer';
 
         const safeTermWrite = (data) => {
-            pendingWrites++;
             try {
-                term.write(data, () => {
-                    pendingWrites = Math.max(0, pendingWrites - 1);
-                });
-            } catch (e) {
-                pendingWrites = Math.max(0, pendingWrites - 1);
-            }
+                term.write(data);
+            } catch (e) {}
         };
 
         ws.onmessage = (event) => {
@@ -1097,7 +1091,12 @@ function initXtermPane(containerEl, paneData) {
                 try {
                     const msg = JSON.parse(event.data);
                     if (msg && msg.type === 'history-end') {
-                        isReplayingHistory = false;
+                        // Clear the replay flag behind the write queue so
+                        // auto-replies triggered by replayed bytes are still
+                        // suppressed, while live TUI queries pass through.
+                        term.write('', () => {
+                            if (replayGen === gen) isReplayingHistory = false;
+                        });
                         // An older daemon restores the screen only roughly.
                         if (!msg.exact) requestRedraw();
                         return;
@@ -1196,11 +1195,10 @@ function initXtermPane(containerEl, paneData) {
 
     term.onData((data) => {
         // Prevent xterm.js auto-replies (e.g. OSC color responses, cursor position reports)
-        // generated during history replay or server output rendering from echoing back to the shell stdin.
-        if (pendingWrites > 0 || isReplayingHistory) {
-            if (isTerminalQueryResponse(data)) {
-                return;
-            }
+        // generated during history replay from echoing back to the shell stdin.
+        // Live queries from running TUI programs (e.g. edit.exe DA1/DSR/OSC) must pass through.
+        if (isReplayingHistory && isTerminalQueryResponse(data)) {
+            return;
         }
         inputBatchBuf += data;
         if (!inputBatchTimer) {
